@@ -11,6 +11,10 @@
 
 ---
 
+> **需求 ↔ 代码对照**：每条 FR/NFR/L 对应的类、`file:line` 与验收命令见
+> [`TRACEABILITY_AppTrigger_v1.0.md`](TRACEABILITY_AppTrigger_v1.0.md)（脚本生成，勿手改）。
+> 本文负责"怎么设计"，矩阵负责"落在哪一行"。
+
 ## 1. 架构总览
 
 ### 1.1 分层

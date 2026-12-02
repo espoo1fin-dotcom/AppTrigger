@@ -13,6 +13,11 @@ clicker. No root, no network permission (there is no `INTERNET` permission at al
 
 ---
 
+> **接手 / 交给别的 AI**：先读 [`AGENTS.md`](AGENTS.md)（红线与验证方法），
+> 再读 [`docs/TRACEABILITY_AppTrigger_v1.0.md`](docs/TRACEABILITY_AppTrigger_v1.0.md)（FR → 类 → `file:line` → 验收命令）。
+
+---
+
 ## 为什么要它
 
 原机上的这套行为本来是 MacroDroid 实现的，但要装全家桶、要绑它的辅助服务、且在很多 ROM 上会被杀。
@@ -106,6 +111,13 @@ keytool -genkeypair -v -keystore .signing/apptrigger-release.jks -alias apptrigg
 > ⚠️ 换签名后**不能覆盖安装**（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`），必须先 `adb uninstall`。
 > 迁移脚本 `./migrate_to_release.sh <serial> <apk> --yes` 会归档 prefs、重装、重授权、补回磁贴。
 
+改完代码记得重生成追溯矩阵（锚点失配会直接报错，不写文件）：
+
+```bash
+python tools/gen_traceability.py           # 重新生成 docs/TRACEABILITY_*.md
+python tools/gen_traceability.py --check   # 只校验，适合放进 CI
+```
+
 ## 安装与授权
 
 ```bash
@@ -155,6 +167,8 @@ adb shell cmd statusbar add-tile com.example.apptrigger/.WifiTileService
 
 | 文档 | 内容 | 什么时候看 |
 |---|---|---|
+| [`AGENTS.md`](AGENTS.md) | **接手契约**：开工顺序、代码地图、红线、验证命令、自动化陷阱 | 第一次碰这个仓库 |
+| [`docs/TRACEABILITY_AppTrigger_v1.0.md`](docs/TRACEABILITY_AppTrigger_v1.0.md) | **追溯矩阵**（脚本生成）：FR/NFR/L → 类 → `file:line` → 验收命令 + 反向索引 + prefs 字典 | 要改某条需求、想确认它落在哪 |
 | [`docs/SRS_AppTrigger_v1.0.md`](docs/SRS_AppTrigger_v1.0.md) | **需求规格说明书** v1.1：14 条 FR + 9 条 NFR + 7 条限制 + 验收矩阵 + 版本链 | 要"应该做什么 / 怎么验收" |
 | [`docs/HDD_AppTrigger_v1.0.md`](docs/HDD_AppTrigger_v1.0.md) | **详细设计文档** v1.1：分层、线程模型、prefs 字典、9 模块详设、时序、ADR | 要改代码 / 交接 |
 | [`docs/SECURITY_REVIEW_AppTrigger_v1.0.md`](docs/SECURITY_REVIEW_AppTrigger_v1.0.md) | 安全评审 + release 签名修复记录 | 发布前必读 |

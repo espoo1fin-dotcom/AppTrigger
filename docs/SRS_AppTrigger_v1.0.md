@@ -71,6 +71,8 @@
 
 每条均标注来源（用户原始请求）与可验证的验收标准。
 
+> **每条需求落到哪一行代码、怎么验**：见 [`TRACEABILITY_AppTrigger_v1.0.md`](TRACEABILITY_AppTrigger_v1.0.md)（由 `tools/gen_traceability.py` 从源码生成，`file:line` 为真实行号）。
+
 ### FR-01 目标应用监控（核心）
 
 - **来源**：产品初始需求"app start/stop → system setting change"。

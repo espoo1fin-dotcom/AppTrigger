@@ -1,0 +1,29 @@
+name: docs-traceability
+
+# 文档与代码的追溯矩阵必须与源码一致：锚点失配（方法被改名/删除）即失败。
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  anchors:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Verify FR/NFR/L anchors resolve to real code
+        run: python tools/gen_traceability.py --check
+      - name: Regenerate and fail if the committed doc is stale
+        run: |
+          python tools/gen_traceability.py
+          if ! git diff --quiet -- docs/TRACEABILITY_AppTrigger_v1.0.md; then
+            echo "::error::docs/TRACEABILITY_AppTrigger_v1.0.md is stale — run 'python tools/gen_traceability.py' and commit."
+            git diff --stat -- docs/TRACEABILITY_AppTrigger_v1.0.md
+            exit 1
+          fi
