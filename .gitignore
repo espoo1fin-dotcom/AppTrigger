@@ -1,0 +1,55 @@
+# ---------- secrets: NEVER commit ----------
+.signing/
+*.jks
+*.keystore
+.kspass
+*.p12
+*.pem
+key.properties
+
+# ---------- build output ----------
+.build_v*/
+build/
+out/
+*.apk
+*.aab
+*.idsig
+*.ap_
+__pycache__/
+*.pyc
+gen/
+obj/
+
+# ---------- generated / runtime dumps ----------
+backup/
+smoke_*/
+*.log
+ui.xml
+c.xml
+p.xml
+q.xml
+s.xml
+
+# ---------- editor / OS ----------
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# ---------- local scratch / debug dumps (this project) ----------
+local.properties
+.workbuddy/
+.v68_backup/
+.log*.txt
+.w*.xml
+.c*.xml
+.p*.xml
+.q*.xml
+.s*.xml
+.prefs*.xml
+devmanager_*_dump.txt
+tmp_ui.py
+.fix_*.py
+.bump_docs_v11.py
+*.png

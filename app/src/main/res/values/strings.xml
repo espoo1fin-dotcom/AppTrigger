@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AppTrigger</string>
+    <string name="acc_label">AppTrigger foreground detector</string>
+    <string name="acc_desc">Detects when the configured app enters or leaves the foreground so AppTrigger can change system settings.</string>
+    <string name="wifi_tile_label">WiFi</string>
+</resources>

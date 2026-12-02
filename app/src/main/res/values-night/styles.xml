@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Follow the system day/night setting automatically (Android 10+, minSdk 29).
+         values/styles.xml supplies the light variant; this file is picked by the
+         "night" resource qualifier whenever ui_night_mode == dark (2). -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar" />
+</resources>
