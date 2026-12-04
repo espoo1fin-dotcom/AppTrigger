@@ -3,7 +3,7 @@
 | 项 | 值 |
 |---|---|
 | 文档编号 | SRS-APPTRIGGER-001 |
-| 版本 | **v1.1**（对应软件 v70.33-addback / versionCode 103） |
+| 版本 | **v1.1**（对应软件 v70.34-split / versionCode 104） |
 | 文档版本策略 | **v1.1 起，后续所有需求均并入本版**，直到用户明确要求升 v1.2 或更高 |
 | 日期 | 2026-12-01 |
 | 适用包名 | `com.example.apptrigger` |
@@ -172,6 +172,17 @@
 - **验收**：把超时改为 45 s → 复选框显示 "Stop detection after 45 s without touch …"、说明段显示 "The optional 45 s idle stop …"；`shared_prefs` 中 `idle_timeout_sec=45`；退出重进页面文案仍为 45 s。
 - **通用原则**：任何面向用户的数值都必须来自配置源，不得硬编码。
 
+### FR-15 START / STOP 动作拆分与各自顺序
+
+- **来源**：「Pls separated light/dark mode and inverse color when apk start or stop with settings. So, end user could choose do both action at a time or not, and also orders, which cmd 1st or 2nd.」
+- **描述**：两个相位（START = 目标应用进入前台，STOP = 离开前台）各自拥有**两个独立动作开关**与**一个执行顺序**，互不牵连：
+  - START：`start_dark`（是否切换浅/深色，目标值 = 浅色）、`start_invert`（是否打开反色）、`start_order`（`night_first` 默认 / `invert_first`）
+  - STOP：`stop_dark`（是否切回深色或还原快照）、`stop_invert`（是否关闭反色）、`stop_order`（`invert_first` 默认 / `night_first`）
+- **规则**：某动作为 OFF 时，该设置**完全不被写入**（保持现状），且不因此产生任何 IPC/写操作；两个动作都 OFF 时该相位整体空转，START 相位也**不拍快照**。顺序只影响两条写入的先后，不改变动作取舍。
+- **默认值**：四项全为 ON，`start_order=night_first`、`stop_order=invert_first` —— 与 v70.33 的行为**逐字节等价**，老用户升级后看不到差异。
+- **兼容**：`stop_order` 未写入过时回落到旧键 `recover_order`，保留老安装已选过的顺序。
+- **验收**：1265（A16）实测四组 —— ① 全开 + `start_order=invert_first`：日志顺序 `write invert=1` → `write night=1`，`night=1/invert=1`；② 关 `start_dark`：`night` 保持 2 不动、`invert=1`；③ 关 `stop_invert`：`invert` 保持 1 不动、`night` 由 1 变 2；④ 两个都关：日志 `both actions disabled — nothing written`，两个值均不变。真实前后台切换（目标临时设为 `com.android.settings`）同样按配置执行：进入 `night=1/invert=1`，回桌面 `night=2/invert=0`。
+
 ## 4. 非功能需求（NFR）
 
 ### NFR-01 轻量：无目标不扫描（强约束）
@@ -286,3 +297,4 @@
 | v70.31-pickeronly | 101 | FR-01（v1.1 修订） | 移除目标包名手动输入与 "Save typed list"，picker 为唯一入口；新增只读 `Current target(s)` 提示 |
 | v70.32-a17notile | 102 | FR-09（v1.1 修订）/ L-07 | A17+（sdk ≥ 37）配置页不再提供"添加磁贴"勾选框，改为一句话说明；A12–A16 行为不变 |
 | v70.33-addback | 103 | FR-09（v1.1 修订）/ L-01 | 修复"关得掉、加不回"：`removeTile()` 无论成败都把组件恢复为 ENABLED；新增 re-enable 后的二次校验（`settledPresent` 400 ms），避免 ROM 从自己的缓存把磁贴塞回来 |
+| v70.34-split | 104 | FR-15 | START/STOP 各拆两个独立动作（浅深色 / 反色）+ 各自顺序；OFF 的动作不写入；默认与 103 等价 |

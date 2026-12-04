@@ -1,7 +1,7 @@
 # AppTrigger 追溯矩阵（FR / NFR / L → 设计 → 代码 → 验收）
 
 > 本文件由 `python tools/gen_traceability.py` **从源码生成**，请勿手改。
-> 内容指纹 `12cf123555b3`（30 条需求 / 89 个锚点）。指纹 = sha256(ID + 路径:行号 + 命中代码)，**源码一动就变**，与 commit 无关 —— CI 重生成后比对即可发现漂移。
+> 内容指纹 `74bdca38fb30`（31 条需求 / 101 个锚点）。指纹 = sha256(ID + 路径:行号 + 命中代码)，**源码一动就变**，与 commit 无关 —— CI 重生成后比对即可发现漂移。
 
 ## 0. 给接手者（人或 AI）的读法
 
@@ -32,6 +32,7 @@
 | **FR-12** | 开机自恢复 | `BootReceiver` · `ForegroundWatcherService` · `SmartDark` | 3 |
 | **FR-13** | 状态与诊断展示 | `ConfigActivity` · `WifiMode` · `SettingsController` · `Prefs` | 4 |
 | **FR-14** | 数值文案跟随配置 | `ConfigActivity` · `Prefs` | 4 |
+| **FR-15** | START / STOP 动作拆分与各自顺序 | `Prefs` · `SettingsController` · `ConfigActivity` | 12 |
 | **NFR-01** | 无目标不扫描 | `ForegroundWatcherService` | 2 |
 | **NFR-02** | 息屏 / 锁屏零唤醒 | `ForegroundWatcherService` · `ScreenGate` | 3 |
 | **NFR-03** | 交互 IPC 预算 ≤2 次/点击 | `WifiTileService` | 3 |
@@ -57,9 +58,9 @@
 
 | 位置 | 代码 | 作用 |
 |---|---|---|
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:484` | `private void showPackagePicker() {` | 唯一目标选择入口（v70.31 移除手动输入框） |
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:624` | `.putString(Prefs.KEY_TARGETS, s).apply();` | SAVE SELECTION 写盘 |
-| `app/src/main/java/com/example/apptrigger/Prefs.java:62` | `public static String targets(Context c) {` | 读目标列表（带静态缓存 + 变更监听） |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:548` | `private void showPackagePicker() {` | 唯一目标选择入口（v70.31 移除手动输入框） |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:688` | `.putString(Prefs.KEY_TARGETS, s).apply();` | SAVE SELECTION 写盘 |
+| `app/src/main/java/com/example/apptrigger/Prefs.java:77` | `public static String targets(Context c) {` | 读目标列表（带静态缓存 + 变更监听） |
 | `app/src/main/java/com/example/apptrigger/ForegroundWatcherService.java:126` | `private static boolean wanted(Context c) {` | enabled && targets 非空 才调度 |
 | `app/src/main/java/com/example/apptrigger/ForegroundTracker.java:120` | `public static synchronized void onForegroundPackage(Context c, String pkg) {` | 进入/退出状态机入口 |
 
@@ -82,15 +83,15 @@
 
 ### FR-03 退出策略与恢复顺序
 
-**设计**：`exit_mode=fixed|restore`；`restore` 用进入前快照回写，`recover_order` 决定先反色还是先深色，避免两次写入互相覆盖。
+**设计**：`exit_mode=fixed|restore`；`restore` 用进入前快照回写。写入顺序自 v70.34 起由各相位自己的 `start_order` / `stop_order` 决定（`recover_order` 仅作 STOP 的回落值），避免两次写入互相覆盖。
 
 | 位置 | 代码 | 作用 |
 |---|---|---|
-| `app/src/main/java/com/example/apptrigger/Prefs.java:74` | `public static String exitMode(Context c) {` | 读取 fixed / restore |
-| `app/src/main/java/com/example/apptrigger/Prefs.java:90` | `public static boolean invertFirstOnRecover(Context c) {` | recover_order 的解释 |
+| `app/src/main/java/com/example/apptrigger/Prefs.java:89` | `public static String exitMode(Context c) {` | 读取 fixed / restore |
+| `app/src/main/java/com/example/apptrigger/Prefs.java:105` | `public static boolean invertFirstOnRecover(Context c) {` | recover_order 的解释 |
 | `app/src/main/java/com/example/apptrigger/SettingsController.java:108` | `public static void snapshot(Context c) {` | 进入时抓快照（has_snap/snap_night/snap_invert） |
-| `app/src/main/java/com/example/apptrigger/SettingsController.java:120` | `public static void applyTargetState(Context c) {` | 进入态写入 |
-| `app/src/main/java/com/example/apptrigger/SettingsController.java:134` | `public static void applyNormalState(Context c) {` | 退出态还原（两种顺序） |
+| `app/src/main/java/com/example/apptrigger/SettingsController.java:126` | `public static void applyTargetState(Context c) {` | 进入态写入 |
+| `app/src/main/java/com/example/apptrigger/SettingsController.java:157` | `public static void applyNormalState(Context c) {` | 退出态还原（两种顺序） |
 | `app/src/main/java/com/example/apptrigger/ForegroundTracker.java:91` | `if (!tryRestoreOnUnlock(c)) {` | 解锁后补还原（防止锁屏期间丢失） |
 
 **验收**：`adb shell settings get secure ui_night_mode` / `... accessibility_display_inversion_enabled` 前后对照。
@@ -168,7 +169,7 @@
 
 | 位置 | 代码 | 作用 |
 |---|---|---|
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:334` | `if (Build.VERSION.SDK_INT >= 37) {` | A17+ 不渲染勾选框（L-07） |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:398` | `if (Build.VERSION.SDK_INT >= 37) {` | A17+ 不渲染勾选框（L-07） |
 | `app/src/main/java/com/example/apptrigger/WifiTileService.java:350` | `public static boolean inQs(Context c) {` | 真实列表状态（勾选框唯一数据源） |
 | `app/src/main/java/com/example/apptrigger/WifiTileService.java:366` | `public static boolean addTile(Context c) {` | ON 分支 |
 | `app/src/main/java/com/example/apptrigger/WifiTileService.java:427` | `public static boolean removeTile(Context c) {` | OFF 分支 |
@@ -183,19 +184,19 @@
 
 | 位置 | 代码 | 作用 |
 |---|---|---|
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:656` | `private void showAdbHint() {` | adb 授权命令提示 |
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:669` | `private void refreshStatus() {` | 三项授权状态刷新（同时服务 FR-13） |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:720` | `private void showAdbHint() {` | adb 授权命令提示 |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:733` | `private void refreshStatus() {` | 三项授权状态刷新（同时服务 FR-13） |
 
 **验收**：未授权项有明确状态 + 跳转；授权返回后状态自动刷新。
 
 ### FR-11 手动测试通道
 
-**设计**：无需真实目标 app 即可验证写入链路：`Apply TARGET state` / `Apply baseline`。
+**设计**：无需真实目标 app 即可验证写入链路：`Apply START state` / `Apply STOP state`（按第 2 节配置执行）。
 
 | 位置 | 代码 | 作用 |
 |---|---|---|
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:210` | `addButton(root, "Apply TARGET state (light + invert ON)").setOnClickListener(new View.OnClickListener() {` | 手动写入目标态 |
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:214` | `@Override public void onClick(View v) { SettingsController.applyNormalState(ConfigActivity.this); refreshStatu` | 手动恢复基线 |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:274` | `addButton(root, "Apply START state (as configured in section 2)").setOnClickListener(new View.OnClickListener(` | 手动执行 START 相位 |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:278` | `@Override public void onClick(View v) { SettingsController.applyNormalState(ConfigActivity.this); refreshStatu` | 手动恢复基线 |
 
 **验收**：点击后 `settings get secure` 立即变化，再点恢复。
 
@@ -217,10 +218,10 @@
 
 | 位置 | 代码 | 作用 |
 |---|---|---|
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:669` | `private void refreshStatus() {` | 诊断区刷新 |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:733` | `private void refreshStatus() {` | 诊断区刷新 |
 | `app/src/main/java/com/example/apptrigger/WifiMode.java:132` | `public static String source(Context c) { return sp(c).getString(KEY_SRC, "none"); }` | 能力来源（direct/panel/observed ON/OFF） |
-| `app/src/main/java/com/example/apptrigger/SettingsController.java:172` | `public static String status(Context c) {` | 最近一次写入结果 |
-| `app/src/main/java/com/example/apptrigger/Prefs.java:19` | `public static final String KEY_LAST_ERROR = "last_error";` | 最近错误落盘 |
+| `app/src/main/java/com/example/apptrigger/SettingsController.java:215` | `public static String status(Context c) {` | 最近一次写入结果 |
+| `app/src/main/java/com/example/apptrigger/Prefs.java:34` | `public static final String KEY_LAST_ERROR = "last_error";` | 最近错误落盘 |
 
 **验收**：界面字段与 `settings get` / `dumpsys` 逐项对照一致。
 
@@ -230,12 +231,33 @@
 
 | 位置 | 代码 | 作用 |
 |---|---|---|
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:722` | `private String idleStopLabel() {` | 复选框文案（动态秒数） |
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:727` | `private String powerNoteText() {` | 电池说明段（动态秒数） |
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:734` | `private void refreshIdleTexts() {` | 保存后同屏刷新 |
-| `app/src/main/java/com/example/apptrigger/Prefs.java:84` | `public static int idleTimeoutSec(Context c) {` | 唯一数值来源 |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:790` | `private String idleStopLabel() {` | 复选框文案（动态秒数） |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:795` | `private String powerNoteText() {` | 电池说明段（动态秒数） |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:802` | `private void refreshIdleTexts() {` | 保存后同屏刷新 |
+| `app/src/main/java/com/example/apptrigger/Prefs.java:99` | `public static int idleTimeoutSec(Context c) {` | 唯一数值来源 |
 
 **验收**：改成 45 s → 两处文案都显示 45 s；重进页面仍 45 s。
+
+### FR-15 START / STOP 动作拆分与各自顺序
+
+**设计**：两个相位各两个独立开关 + 一个顺序：`start_dark`/`start_invert`/`start_order` 与 `stop_dark`/`stop_invert`/`stop_order`。OFF 的动作**完全不写**（也不调 `setUiMode`），两条写入的先后由该相位自己的 order 决定；都 OFF 时整段空转，START 连 `snapshot()` 都不调。
+
+| 位置 | 代码 | 作用 |
+|---|---|---|
+| `app/src/main/java/com/example/apptrigger/Prefs.java:114` | `public static boolean startDark(Context c) {` | START 深色开关 |
+| `app/src/main/java/com/example/apptrigger/Prefs.java:119` | `public static boolean startInvert(Context c) {` | START 反色开关 |
+| `app/src/main/java/com/example/apptrigger/Prefs.java:124` | `public static boolean startInvertFirst(Context c) {` | START 顺序 |
+| `app/src/main/java/com/example/apptrigger/Prefs.java:129` | `public static boolean stopDark(Context c) {` | STOP 深色开关 |
+| `app/src/main/java/com/example/apptrigger/Prefs.java:134` | `public static boolean stopInvert(Context c) {` | STOP 反色开关 |
+| `app/src/main/java/com/example/apptrigger/Prefs.java:143` | `public static boolean stopInvertFirst(Context c) {` | STOP 顺序（回落旧键） |
+| `app/src/main/java/com/example/apptrigger/SettingsController.java:126` | `public static void applyTargetState(Context c) {` | START：按开关 + 顺序写 |
+| `app/src/main/java/com/example/apptrigger/SettingsController.java:157` | `public static void applyNormalState(Context c) {` | STOP：按开关 + 顺序写 |
+| `app/src/main/java/com/example/apptrigger/SettingsController.java:191` | `private static boolean writeNight(Context c, int night) {` | 深色写入原语（含 setUiMode） |
+| `app/src/main/java/com/example/apptrigger/SettingsController.java:199` | `private static boolean writeInvert(Context c, int on) {` | 反色写入原语 |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:875` | `private void refreshPlan() {` | 实时 Effective plan 预览 |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:849` | `private void showOrderPicker(final boolean isStart) {` | 顺序选择对话框（按相位） |
+
+**验收**：1265/A16 四组：全开+`invert_first` 日志 `write invert=1` 先于 `write night=1`；关 `start_dark` 后 `night` 不变；关 `stop_invert` 后 `invert` 不变；两个都关日志 `both actions disabled — nothing written`。
 
 ## 3. 非功能需求（NFR）
 
@@ -280,7 +302,7 @@
 
 | 位置 | 代码 | 作用 |
 |---|---|---|
-| `app/src/main/java/com/example/apptrigger/Prefs.java:35` | `private static final SharedPreferences.OnSharedPreferenceChangeListener LISTENER =` | 变更即失效缓存（读路径不写盘） |
+| `app/src/main/java/com/example/apptrigger/Prefs.java:50` | `private static final SharedPreferences.OnSharedPreferenceChangeListener LISTENER =` | 变更即失效缓存（读路径不写盘） |
 | `app/src/main/java/com/example/apptrigger/SettingsController.java:46` | `if (Prefs.get(c).getString(Prefs.KEY_LAST_ERROR, null) != null) {` | 唯一会写的诊断字段（仅出错时） |
 
 **验收**：60 s 窗口 `/proc/<pid>/io` 的 `write_bytes` 增量 = 0，`syscw` 仅 logcat。
@@ -407,7 +429,7 @@ _无代码锚点_ —— 该条靠约束或测试方法学成立。
 
 | 位置 | 代码 | 作用 |
 |---|---|---|
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:334` | `if (Build.VERSION.SDK_INT >= 37) {` | 版本门禁 |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:398` | `if (Build.VERSION.SDK_INT >= 37) {` | 版本门禁 |
 
 **验收**：A17 配置页第 7 节只有说明、无勾选框。
 
@@ -417,12 +439,12 @@ _无代码锚点_ —— 该条靠约束或测试方法学成立。
 |---|---|
 | `app/src/main/java/com/example/apptrigger/AutoClicker.java` | FR-04, L-06, NFR-09 |
 | `app/src/main/java/com/example/apptrigger/BootReceiver.java` | FR-12 |
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java` | FR-01, FR-09, FR-10, FR-11, FR-13, FR-14, L-07 |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java` | FR-01, FR-09, FR-10, FR-11, FR-13, FR-14, FR-15, L-07 |
 | `app/src/main/java/com/example/apptrigger/ForegroundTracker.java` | FR-01, FR-02, FR-03 |
 | `app/src/main/java/com/example/apptrigger/ForegroundWatcherService.java` | FR-01, FR-02, FR-12, NFR-01, NFR-02, NFR-06, NFR-08 |
-| `app/src/main/java/com/example/apptrigger/Prefs.java` | FR-01, FR-03, FR-13, FR-14, NFR-04 |
+| `app/src/main/java/com/example/apptrigger/Prefs.java` | FR-01, FR-03, FR-13, FR-14, FR-15, NFR-04 |
 | `app/src/main/java/com/example/apptrigger/ScreenGate.java` | NFR-02 |
-| `app/src/main/java/com/example/apptrigger/SettingsController.java` | FR-03, FR-05, FR-13, NFR-04 |
+| `app/src/main/java/com/example/apptrigger/SettingsController.java` | FR-03, FR-05, FR-13, FR-15, NFR-04 |
 | `app/src/main/java/com/example/apptrigger/SmartDark.java` | FR-05, FR-06, FR-12 |
 | `app/src/main/java/com/example/apptrigger/TriggerAccessibilityService.java` | FR-02, NFR-09 |
 | `app/src/main/java/com/example/apptrigger/WifiMode.java` | FR-08, FR-13, L-02, NFR-07 |
@@ -438,7 +460,11 @@ _无代码锚点_ —— 该条靠约束或测试方法学成立。
 | `targets` | String，`com.unionpay` | FR-01 |
 | `enabled` | bool，true | FR-01 / NFR-01 |
 | `exit_mode` | `fixed` / `restore` | FR-03 |
-| `recover_order` | `invert_first` / `night_first` | FR-03 |
+| `recover_order` | `invert_first` / `night_first`（旧键，作 STOP 回落） | FR-03 / FR-15 |
+| `start_dark / start_invert` | bool，true / true | FR-15 |
+| `start_order` | `night_first`（默认）/ `invert_first` | FR-15 |
+| `stop_dark / stop_invert` | bool，true / true | FR-15 |
+| `stop_order` | `invert_first`（默认）/ `night_first` | FR-15 |
 | `has_snap / snap_night / snap_invert` | bool / int / int | FR-03 |
 | `idle_stop` | bool，false | NFR-01 |
 | `idle_timeout_sec` | int 10..120，10 | FR-14 / NFR-01 |
@@ -453,11 +479,11 @@ _无代码锚点_ —— 该条靠约束或测试方法学成立。
 
 ## 7. 覆盖自检
 
-- FR 条目：**14**（FR-01 ~ FR-14），全部有 ≥1 代码锚点：✅
+- FR 条目：**15**（FR-01 ~ FR-15），全部有 ≥1 代码锚点：✅
 - NFR：9 条；其中 1 条无代码锚点（约束类，验收为 grep/测量）。
 - L：7 条；其中 2 条无代码锚点（测试方法学）。
-- 锚点总数：**89**，全部指向真实存在且可正则命中的行。
-- 内容指纹：`12cf123555b3`（CI 以 `--check` + 重生成比对作为门禁）。
+- 锚点总数：**101**，全部指向真实存在且可正则命中的行。
+- 内容指纹：`74bdca38fb30`（CI 以 `--check` + 重生成比对作为门禁）。
 
 ## 8. 维护规则
 

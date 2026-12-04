@@ -53,7 +53,10 @@ public class ConfigActivity extends Activity {
     private TextView statusView;
     private TextView powerNote;
     private CheckBox restoreBox;
-    private CheckBox recoverOrderBox;
+    /** v70.34: START / STOP each own two independent actions + one order. */
+    private CheckBox startDarkBox, startInvertBox, stopDarkBox, stopInvertBox;
+    private Button startOrderBtn, stopOrderBtn;
+    private TextView planView;
     private CheckBox idleStopBox;
     private CheckBox autoInstallBox;
     private CheckBox smartDarkBox;
@@ -116,7 +119,75 @@ public class ConfigActivity extends Activity {
         targetHint.setText("Current target(s): " + Prefs.targets(this));
         root.addView(targetHint, lp());
 
-        addTitle(root, "2. Behaviour");
+        // ---- 2. START / STOP actions -------------------------------------------
+        // v70.34: "light/dark" and "reverse colour" used to be welded together in both
+        // directions. They are now four independent switches (two per phase) plus a
+        // per-phase write order, so an end user can e.g. only flip reverse colour on
+        // entry and only restore the theme on exit.
+        addTitle(root, "2. What happens on start / stop — two actions, independent");
+
+        addSubTitle(root, "START — a target app comes to the front");
+        startDarkBox = new CheckBox(this);
+        startDarkBox.setText("Change light/dark mode  (→ light)");
+        startDarkBox.setChecked(Prefs.startDark(this));
+        root.addView(startDarkBox, lp());
+        startDarkBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton v, boolean checked) {
+                Prefs.get(ConfigActivity.this).edit()
+                        .putBoolean(Prefs.KEY_START_DARK, checked).apply();
+                refreshPlan();
+            }
+        });
+
+        startInvertBox = new CheckBox(this);
+        startInvertBox.setText("Turn ON reverse colour (inverse)");
+        startInvertBox.setChecked(Prefs.startInvert(this));
+        root.addView(startInvertBox, lp());
+        startInvertBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton v, boolean checked) {
+                Prefs.get(ConfigActivity.this).edit()
+                        .putBoolean(Prefs.KEY_START_INVERT, checked).apply();
+                refreshPlan();
+            }
+        });
+
+        startOrderBtn = addButton(root, startOrderText());
+        startOrderBtn.setGravity(Gravity.LEFT);
+        startOrderBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showOrderPicker(true); }
+        });
+
+        addSubTitle(root, "STOP — the target app leaves the front");
+        stopDarkBox = new CheckBox(this);
+        stopDarkBox.setText("Change light/dark mode  (→ dark, or restore the original)");
+        stopDarkBox.setChecked(Prefs.stopDark(this));
+        root.addView(stopDarkBox, lp());
+        stopDarkBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton v, boolean checked) {
+                Prefs.get(ConfigActivity.this).edit()
+                        .putBoolean(Prefs.KEY_STOP_DARK, checked).apply();
+                refreshPlan();
+            }
+        });
+
+        stopInvertBox = new CheckBox(this);
+        stopInvertBox.setText("Turn OFF reverse colour (inverse)");
+        stopInvertBox.setChecked(Prefs.stopInvert(this));
+        root.addView(stopInvertBox, lp());
+        stopInvertBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton v, boolean checked) {
+                Prefs.get(ConfigActivity.this).edit()
+                        .putBoolean(Prefs.KEY_STOP_INVERT, checked).apply();
+                refreshPlan();
+            }
+        });
+
+        stopOrderBtn = addButton(root, stopOrderText());
+        stopOrderBtn.setGravity(Gravity.LEFT);
+        stopOrderBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showOrderPicker(false); }
+        });
+
         restoreBox = new CheckBox(this);
         restoreBox.setText("On exit: restore original values (instead of dark ON + invert OFF)");
         restoreBox.setChecked("restore".equals(Prefs.exitMode(this)));
@@ -125,21 +196,14 @@ public class ConfigActivity extends Activity {
             @Override public void onCheckedChanged(CompoundButton v, boolean checked) {
                 Prefs.get(ConfigActivity.this).edit()
                         .putString(Prefs.KEY_EXIT_MODE, checked ? "restore" : "fixed").apply();
+                refreshPlan();
             }
         });
 
-        // Recovery write order — user adjustable. Checked (default) = turn OFF
-        // reverse color first, then turn ON dark mode.
-        recoverOrderBox = new CheckBox(this);
-        recoverOrderBox.setText("On exit: turn OFF reverse color FIRST, then dark ON (default)");
-        recoverOrderBox.setChecked(Prefs.invertFirstOnRecover(this));
-        root.addView(recoverOrderBox, lp());
-        recoverOrderBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-            @Override public void onCheckedChanged(CompoundButton v, boolean checked) {
-                Prefs.get(ConfigActivity.this).edit()
-                        .putString(Prefs.KEY_RECOVER_ORDER, checked ? "invert_first" : "night_first").apply();
-            }
-        });
+        planView = new TextView(this);
+        planView.setTextSize(12);
+        root.addView(planView, lp());
+        refreshPlan();
 
         // Opt-in only, OFF by default: after N s (configurable) without any touch / click /
         // scroll, stop all detection work. Any touch resumes it immediately.
@@ -207,10 +271,10 @@ public class ConfigActivity extends Activity {
                 });
 
         addTitle(root, "4. Manual test (no app needed)");
-        addButton(root, "Apply TARGET state (light + invert ON)").setOnClickListener(new View.OnClickListener() {
+        addButton(root, "Apply START state (as configured in section 2)").setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { SettingsController.applyTargetState(ConfigActivity.this); refreshStatus(); }
         });
-        addButton(root, "Apply NORMAL state (dark + invert OFF)").setOnClickListener(new View.OnClickListener() {
+        addButton(root, "Apply STOP state (as configured in section 2)").setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { SettingsController.applyNormalState(ConfigActivity.this); refreshStatus(); }
         });
         addTitle(root, "5. Auto-install clicker — 应用宝 / any batch update");
@@ -674,6 +738,10 @@ public class ConfigActivity extends Activity {
                 .append(pin == null ? "" : " | " + pin)
                 .append(" | ").append(IdleGate.status(this)).append("\n");
         s.append("Secure settings: ").append(SettingsController.status(this)).append("\n");
+        s.append("Plan: START ").append(planSequence(Prefs.startDark(this) ? "light" : null,
+                Prefs.startInvert(this) ? "inverse" : null, Prefs.startInvertFirst(this)))
+                .append(" | STOP ").append(planSequence(Prefs.stopDark(this) ? "dark" : null,
+                Prefs.stopInvert(this) ? "inverse" : null, Prefs.stopInvertFirst(this))).append("\n");
         s.append("Usage access: ").append(usageGranted(this) ? "GRANTED" : "NOT granted").append("\n");
         s.append("Accessibility enabled: ").append(accEnabled(this) ? "YES" : "NO").append("\n");
         s.append("Last foreground pkg: ").append(ForegroundTracker.getLastPkg()).append("\n");
@@ -752,6 +820,77 @@ public class ConfigActivity extends Activity {
         b.setAllCaps(false);
         root.addView(b, lp());
         return b;
+    }
+
+    /** v70.34: phase sub-heading inside section 2 (START / STOP). */
+    private TextView addSubTitle(LinearLayout root, String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(13);
+        t.setTypeface(null, android.graphics.Typeface.BOLD);
+        t.setPadding(0, dp(10), 0, dp(2));
+        root.addView(t, lp());
+        return t;
+    }
+
+    private String startOrderText() {
+        return "Start order: " + (Prefs.startInvertFirst(this)
+                ? "reverse colour → then light/dark"
+                : "light/dark → then reverse colour") + "   (tap to change)";
+    }
+
+    private String stopOrderText() {
+        return "Stop order: " + (Prefs.stopInvertFirst(this)
+                ? "reverse colour → then light/dark"
+                : "light/dark → then reverse colour") + "   (tap to change)";
+    }
+
+    /** v70.34: per-phase write order. Only the order changes — the actions stay as picked. */
+    private void showOrderPicker(final boolean isStart) {
+        final boolean invertFirst = isStart ? Prefs.startInvertFirst(this)
+                : Prefs.stopInvertFirst(this);
+        String[] items = {
+                "1 · light/dark first, then reverse colour",
+                "2 · reverse colour first, then light/dark",
+        };
+        new AlertDialog.Builder(this)
+                .setTitle(isStart ? "START write order" : "STOP write order")
+                .setSingleChoiceItems(items, invertFirst ? 1 : 0, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) {
+                        Prefs.get(ConfigActivity.this).edit()
+                                .putString(isStart ? Prefs.KEY_START_ORDER : Prefs.KEY_STOP_ORDER,
+                                        which == 1 ? "invert_first" : "night_first")
+                                .apply();
+                        if (isStart) startOrderBtn.setText(startOrderText());
+                        else stopOrderBtn.setText(stopOrderText());
+                        d.dismiss();
+                        refreshPlan();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Live summary so the user can see the exact command sequence before trusting it. */
+    private void refreshPlan() {
+        if (planView == null) return;
+        String restore = "restore".equals(Prefs.exitMode(this)) ? " (restore original)" : " (fixed)";
+        String s = planSequence(Prefs.startDark(this) ? "light mode" : null,
+                Prefs.startInvert(this) ? "inverse ON" : null,
+                Prefs.startInvertFirst(this));
+        String t = planSequence(Prefs.stopDark(this) ? "dark mode" + restore : null,
+                Prefs.stopInvert(this) ? "inverse OFF" : null,
+                Prefs.stopInvertFirst(this));
+        planView.setText("Effective plan\n  START: " + s + "\n  STOP:  " + t
+                + "\nAn action that is off leaves that setting untouched.");
+    }
+
+    /** "a → b" in the configured order; a null action simply drops out. */
+    private static String planSequence(String dark, String invert, boolean invertFirst) {
+        if (dark == null && invert == null) return "(nothing — settings untouched)";
+        if (dark == null) return invert;
+        if (invert == null) return dark;
+        return invertFirst ? invert + " → " + dark : dark + " → " + invert;
     }
 
     /** v70.2: label of the single "WiFi toggle method" entry. */

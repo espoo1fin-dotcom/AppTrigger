@@ -3,7 +3,7 @@
 | 项 | 值 |
 |---|---|
 | 文档编号 | HDD-APPTRIGGER-001 |
-| 版本 | **v1.1**（对应软件 v70.33-addback / versionCode 103） |
+| 版本 | **v1.1**（对应软件 v70.34-split / versionCode 104） |
 | 文档版本策略 | v1.1 起后续需求并入本版，直到用户指定 v1.2+ |
 | 日期 | 2026-12-01 |
 | 代码规模 | 17 个 Java 类，5834 行；APK 70,262 B |
@@ -90,7 +90,13 @@
 | `targets` | String | — | 目标包名，逗号分隔 |
 | `enabled` | bool | true | 监控总开关（用户态）；新装 app 的实际起点由引导决定 |
 | `exit_mode` | String | `fixed` | `fixed` 固定态 / `restore` 快照恢复 |
-| `recover_order` | String | `invert_first` | `invert_first` / `night_first` |
+| `recover_order` | String | `invert_first` | **旧键**：STOP 顺序的历史位置；`stop_order` 未写入时作为回落值 |
+| `start_dark` | bool | true | START 是否切换浅/深色（目标值 = 浅色） |
+| `start_invert` | bool | true | START 是否打开反色 |
+| `start_order` | String | `night_first` | START 两条写入的先后 |
+| `stop_dark` | bool | true | STOP 是否切换浅/深色（深色或快照还原） |
+| `stop_invert` | bool | true | STOP 是否关闭反色 |
+| `stop_order` | String | `invert_first` | STOP 两条写入的先后 |
 | `idle_stop` | bool | false | opt-in：无触摸 N 秒后停检 |
 | `idle_timeout_sec` | int | 10 | 10–120 |
 | `has_snap` | bool | false | 是否已拍快照 |
@@ -191,7 +197,10 @@ tick()
 - 目标键：`ui_night_mode`（1=light / 2=dark）、`accessibility_display_inversion_enabled`（1/0）。
 - `canWriteSecure()`：`Settings.System.canWrite` 等价判定；不可写时 `putSecureViaRoot` 分支（`:69`）作为兜底（实际不依赖 root 时会失败并记 `last_error`）。
 - `snapshot()` / `applyTargetState()` / `applyNormalState()`：三态操作，`restore` 模式读 `has_snap` 决定是否覆盖。
-- `setUiMode(c, mode)`：`ui_night_mode` 特殊处理（写后需系统重新解析）。
+- **v70.34 相位化**：`applyTargetState()`（START）/ `applyNormalState()`（STOP）都先读该相位的两个开关，**为 OFF 的动作直接不写**（不产生任何 Secure 写入，也不调 `setUiMode`）；两条写入的先后由该相位自己的 `start_order` / `stop_order` 决定。两个都 OFF 时整段空转 —— START 相位连 `snapshot()` 都不调。
+- 写入收敛到两个私有原语：`writeNight(c, night)`（Secure 写入 + `setUiMode` 跟随）与 `writeInvert(c, on)`；两者各打一行 `write <key>=<v> ok=<bool>` 日志，**日志行序即真实写入顺序**（验收靠它）。
+- `setUiMode(c, mode)`：`ui_night_mode` 特殊处理（写后需系统重新解析）；仅在深色动作启用时调用。
+- 默认值组合与 v70.33 等价（四项全 ON、`night_first` + `invert_first`），升级零行为差异。
 
 ### 4.6 `SmartDark`（496 行）
 
@@ -478,3 +487,4 @@ adb -s $D shell cat /proc/$P/io > /tmp/t1; diff /tmp/t0 /tmp/t1   # write_bytes 
 | v1.1 | v70.31-pickeronly (101) | 修订 FR-01：目标包名仅保留 picker；HDD 配置页表格同步 |
 | v1.1 | v70.32-a17notile (102) | 配置页第 7 节增加 `Build.VERSION.SDK_INT >= 37` 门禁（A17+ 不再提供添加磁贴，系统已有 WiFi/蜂窝开关）；`WifiTileService` 保留不动 |
 | v1.1 | v70.33-addback (103) | `WifiTileService.removeTile()`：`settledGone` 之后**无条件**把组件恢复 `COMPONENT_ENABLED_STATE_ENABLED`（禁用组件在 QS 编辑器中不可见 ⇒ 关掉后无法手动加回），并用 `settledPresent(400 ms)` 二次校验；返回 true 仅当"组件可添加且磁贴确实不在列表" |
+| v1.1 | v70.34-split (104) | `SettingsController` 相位化：`start_dark`/`start_invert`/`start_order` + `stop_dark`/`stop_invert`/`stop_order` 六个新键；OFF 的动作不写入、不调 `setUiMode`；`stop_order` 缺失时回落 `recover_order`；`ConfigActivity` §2 改为 START/STOP 两组勾选 + 两个顺序按钮 + 实时 "Effective plan" 预览 |

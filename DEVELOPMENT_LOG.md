@@ -768,3 +768,60 @@ APK: `AppTrigger-v11-event-pin.apk`, SHA-256
   evidence-based write-up: SystemUI split action (`realCallingUid=10173`,
   `FLAG_ACTIVITY_NEW_TASK`) + `singleTask` (`launchMode=2`) + resizeable manifest,
   reproduction steps, why other apps can't, and the task-state corruption incident.
+
+## v70.34 — START / STOP split into two independent actions, per-phase order (2026-12-04)
+
+Request: *"Pls separated light/dark mode and inverse color when apk start or stop with
+settings. So, end user could choose do both action at a time or not, and also orders,
+which cmd 1st or 2nd."*
+
+Until v70.33 the two writes were welded together in both directions: START always did
+`night=1` + `invert=1`, STOP always did `invert=0` + `night=2` (or the snapshot). The only
+knob was the STOP order (`recover_order`).
+
+Now each phase owns two independent switches plus its own write order:
+
+| Phase | Switches | Order key | Default |
+|---|---|---|---|
+| START | `start_dark`, `start_invert` | `start_order` | both ON, `night_first` |
+| STOP | `stop_dark`, `stop_invert` | `stop_order` | both ON, `invert_first` |
+
+Rules that matter:
+
+- An action whose switch is OFF is **not written at all** — no Secure write, no
+  `setUiMode()`. That setting simply keeps whatever it had.
+- With both switches OFF the phase is a no-op; START does not even take a snapshot.
+- `stop_order` falls back to the legacy `recover_order` when the new key was never
+  written, so existing installs keep the order their owner picked.
+- Defaults reproduce v70.33 byte-for-byte, so an upgrade changes nothing.
+
+Writes were funnelled into two primitives, `writeNight()` / `writeInvert()`, each logging
+`write <key>=<v> ok=<bool>` — the log line order **is** the real write order, which is how
+this was verified.
+
+UI (§2) is now two labelled groups (START / STOP) with two checkboxes each, a per-phase
+order button, the existing `restore` checkbox, and a live "Effective plan" summary:
+
+```
+Effective plan
+  START: light mode → inverse ON
+  STOP:  inverse OFF → dark mode (fixed)
+An action that is off leaves that setting untouched.
+```
+
+### Verified on HYMA 1265 (A16, v70.34-split, debug)
+
+| Scenario | Settings before | Settings after | Log proof |
+|---|---|---|---|
+| START, both ON, `invert_first` | night=2 invert=0 | night=1 invert=1 | `write invert=1` then `write night=1` |
+| STOP, both ON, `invert_first` | night=1 invert=1 | night=2 invert=0 | `write invert=0` then `write night=2` |
+| START, `start_dark` OFF | night=2 invert=0 | night=2 **invert=1** | `start dark=false invert=true` |
+| START, both OFF | night=2 invert=1 | unchanged | `start: both actions disabled — nothing written` |
+| STOP, `stop_invert` OFF | night=1 invert=1 | **night=2** invert=1 | only `write ui_night_mode=2` |
+| STOP, both OFF | night=2 invert=1 | unchanged | `stop: both actions disabled — nothing written` |
+| Real foreground switch (target temporarily `com.android.settings`) | night=2 invert=0 | enter → night=1 invert=1; home → night=2 invert=0 | `start …` / `EXIT (com.android.launcher3)` / `stop …` |
+
+Automation note that cost a round: with `smart_dark=true` (default) a fresh install
+re-opens Developer options ~10 s after the accessibility service rebinds, which steals
+focus from ConfigActivity mid-test. Setting `debug.hwui.force_dark=true` over adb stops the
+auto one-tap and keeps the UI still.

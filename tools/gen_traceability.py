@@ -53,8 +53,8 @@ ITEMS = [
          verify="关掉无障碍后仍生效，日志 `src=usage`；打开后 `src=a11y`。"),
 
     dict(id="FR-03", title="退出策略与恢复顺序", layer="fr",
-         design="`exit_mode=fixed|restore`；`restore` 用进入前快照回写，`recover_order` 决定先反色还是先深色，"
-                "避免两次写入互相覆盖。",
+         design="`exit_mode=fixed|restore`；`restore` 用进入前快照回写。写入顺序自 v70.34 起由各相位自己的 "
+                "`start_order` / `stop_order` 决定（`recover_order` 仅作 STOP 的回落值），避免两次写入互相覆盖。",
          anchors=[(j("Prefs.java"), r"public static String exitMode", "读取 fixed / restore"),
                   (j("Prefs.java"), r"invertFirstOnRecover", "recover_order 的解释"),
                   (j("SettingsController.java"), r"public static void snapshot", "进入时抓快照（has_snap/snap_night/snap_invert）"),
@@ -129,8 +129,8 @@ ITEMS = [
          verify="未授权项有明确状态 + 跳转；授权返回后状态自动刷新。"),
 
     dict(id="FR-11", title="手动测试通道", layer="fr",
-         design="无需真实目标 app 即可验证写入链路：`Apply TARGET state` / `Apply baseline`。",
-         anchors=[(j("ConfigActivity.java"), r"Apply TARGET state", "手动写入目标态"),
+         design="无需真实目标 app 即可验证写入链路：`Apply START state` / `Apply STOP state`（按第 2 节配置执行）。",
+         anchors=[(j("ConfigActivity.java"), r"Apply START state", "手动执行 START 相位"),
                   (j("ConfigActivity.java"), r"applyNormalState\(ConfigActivity\.this\)", "手动恢复基线")],
          verify="点击后 `settings get secure` 立即变化，再点恢复。"),
 
@@ -158,6 +158,25 @@ ITEMS = [
          verify="改成 45 s → 两处文案都显示 45 s；重进页面仍 45 s。"),
 
     # ============================ NFR ============================
+    dict(id="FR-15", title="START / STOP 动作拆分与各自顺序", layer="fr",
+         design="两个相位各两个独立开关 + 一个顺序：`start_dark`/`start_invert`/`start_order` 与 "
+                "`stop_dark`/`stop_invert`/`stop_order`。OFF 的动作**完全不写**（也不调 `setUiMode`），"
+                "两条写入的先后由该相位自己的 order 决定；都 OFF 时整段空转，START 连 `snapshot()` 都不调。",
+         anchors=[(j("Prefs.java"), r"public static boolean startDark", "START 深色开关"),
+                  (j("Prefs.java"), r"public static boolean startInvert", "START 反色开关"),
+                  (j("Prefs.java"), r"public static boolean startInvertFirst", "START 顺序"),
+                  (j("Prefs.java"), r"public static boolean stopDark", "STOP 深色开关"),
+                  (j("Prefs.java"), r"public static boolean stopInvert", "STOP 反色开关"),
+                  (j("Prefs.java"), r"public static boolean stopInvertFirst", "STOP 顺序（回落旧键）"),
+                  (j("SettingsController.java"), r"public static void applyTargetState", "START：按开关 + 顺序写"),
+                  (j("SettingsController.java"), r"public static void applyNormalState", "STOP：按开关 + 顺序写"),
+                  (j("SettingsController.java"), r"private static boolean writeNight", "深色写入原语（含 setUiMode）"),
+                  (j("SettingsController.java"), r"private static boolean writeInvert", "反色写入原语"),
+                  (j("ConfigActivity.java"), r"private void refreshPlan", "实时 Effective plan 预览"),
+                  (j("ConfigActivity.java"), r"private void showOrderPicker", "顺序选择对话框（按相位）")],
+         verify="1265/A16 四组：全开+`invert_first` 日志 `write invert=1` 先于 `write night=1`；关 `start_dark` 后 "
+                "`night` 不变；关 `stop_invert` 后 `invert` 不变；两个都关日志 `both actions disabled — nothing written`。"),
+
     dict(id="NFR-01", title="无目标不扫描", layer="nfr",
          design="`wanted()` 不成立时 `POLL_PARKED_MS=0`（不排定时器），仅保留 300 s 配置兜底。",
          anchors=[(j("ForegroundWatcherService.java"), r"private static boolean wanted\(", "总闸"),
@@ -393,7 +412,11 @@ def render(rows):
         ("targets", "String，`com.unionpay`", "FR-01"),
         ("enabled", "bool，true", "FR-01 / NFR-01"),
         ("exit_mode", "`fixed` / `restore`", "FR-03"),
-        ("recover_order", "`invert_first` / `night_first`", "FR-03"),
+        ("recover_order", "`invert_first` / `night_first`（旧键，作 STOP 回落）", "FR-03 / FR-15"),
+        ("start_dark / start_invert", "bool，true / true", "FR-15"),
+        ("start_order", "`night_first`（默认）/ `invert_first`", "FR-15"),
+        ("stop_dark / stop_invert", "bool，true / true", "FR-15"),
+        ("stop_order", "`invert_first`（默认）/ `night_first`", "FR-15"),
         ("has_snap / snap_night / snap_invert", "bool / int / int", "FR-03"),
         ("idle_stop", "bool，false", "NFR-01"),
         ("idle_timeout_sec", "int 10..120，10", "FR-14 / NFR-01"),

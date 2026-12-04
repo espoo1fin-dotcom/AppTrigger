@@ -116,47 +116,90 @@ public final class SettingsController {
         Log.i(TAG, "snapshot saved");
     }
 
-    /** Target app entered foreground: dark mode OFF, reverse color ON. */
+    /**
+     * Target app entered foreground.
+     *
+     * <p>v70.34: the two writes are independent. Each is skipped when its toggle is
+     * off, and the surviving ones run in the order the user picked. With both
+     * toggles off nothing is written at all and no snapshot is taken.
+     */
     public static void applyTargetState(Context c) {
+        boolean dark = Prefs.startDark(c);
+        boolean inv = Prefs.startInvert(c);
+        if (!dark && !inv) {
+            Log.i(TAG, "start: both actions disabled — nothing written");
+            return;
+        }
         snapshot(c);
-        boolean ok1 = putSecureInt(c, KEY_NIGHT, 1);       // light
-        boolean ok2 = putSecureInt(c, KEY_INVERSION, 1);   // invert on
-        setUiMode(c, UiModeManager.MODE_NIGHT_NO);
+        boolean invertFirst = Prefs.startInvertFirst(c);
+        boolean okNight = false, okInv = false;
+        if (invertFirst) {
+            if (inv) okInv = writeInvert(c, 1);        // reverse colour ON
+            if (dark) okNight = writeNight(c, 1);      // light
+        } else {
+            if (dark) okNight = writeNight(c, 1);      // light
+            if (inv) okInv = writeInvert(c, 1);        // reverse colour ON
+        }
         // NOTE: do NOT toggle car mode here. MacroDroid does it to force a UI
         // refresh, but on this ROM it fires a configuration change in the middle
         // of a recents swipe and crashes com.android.launcher3
         // (RecentsView.cleanupRemoteTargets NPE). setNightMode + Secure writes
         // are sufficient.
-        Log.i(TAG, "applyTargetState night=" + ok1 + " invert=" + ok2);
+        Log.i(TAG, "start dark=" + dark + " invert=" + inv
+                + " order=" + (invertFirst ? "invert_first" : "night_first")
+                + " ok night=" + okNight + " invert=" + okInv);
     }
 
-    /** Target app left foreground: dark mode ON, reverse color OFF. */
+    /**
+     * Target app left foreground. Same rules as {@link #applyTargetState}: an action
+     * whose toggle is off is not written at all, so whatever it currently holds stays.
+     */
     public static void applyNormalState(Context c) {
         SharedPreferences p = Prefs.get(c);
-        int night, invert;
-        if ("restore".equals(Prefs.exitMode(c)) && p.getBoolean(Prefs.KEY_HAS_SNAP, false)) {
-            night = p.getInt(Prefs.KEY_SNAP_NIGHT, 2);      // restore original
-            invert = p.getInt(Prefs.KEY_SNAP_INVERT, 0);
-        } else {
-            night = 2;      // dark ON (fixed mode, matches the request)
-            invert = 0;     // inversion OFF
+        boolean dark = Prefs.stopDark(c);
+        boolean inv = Prefs.stopInvert(c);
+        if (!dark && !inv) {
+            p.edit().putBoolean(Prefs.KEY_HAS_SNAP, false).apply();
+            Log.i(TAG, "stop: both actions disabled — nothing written");
+            return;
         }
-        // Write order is user-adjustable. Default is invert OFF first, then dark ON,
-        // so the inversion is cleared before the theme flips (avoids a brief
+        boolean restore = "restore".equals(Prefs.exitMode(c))
+                && p.getBoolean(Prefs.KEY_HAS_SNAP, false);
+        int night = restore ? p.getInt(Prefs.KEY_SNAP_NIGHT, 2) : 2;      // dark ON by default
+        int invert = restore ? p.getInt(Prefs.KEY_SNAP_INVERT, 0) : 0;    // inversion OFF
+        // Write order is user-adjustable per phase. Default is invert OFF first, then
+        // dark ON, so the inversion is cleared before the theme flips (avoids a brief
         // inverted-dark flash on ROMs that animate the night-mode change).
-        boolean invertFirst = Prefs.invertFirstOnRecover(c);
+        boolean invertFirst = Prefs.stopInvertFirst(c);
+        boolean okNight = false, okInv = false;
         if (invertFirst) {
-            putSecureInt(c, KEY_INVERSION, invert);
-            putSecureInt(c, KEY_NIGHT, night);
+            if (inv) okInv = writeInvert(c, invert);
+            if (dark) okNight = writeNight(c, night);
         } else {
-            putSecureInt(c, KEY_NIGHT, night);
-            putSecureInt(c, KEY_INVERSION, invert);
+            if (dark) okNight = writeNight(c, night);
+            if (inv) okInv = writeInvert(c, invert);
         }
-        setUiMode(c, night == 1 ? UiModeManager.MODE_NIGHT_NO : UiModeManager.MODE_NIGHT_YES);
         // No car-mode toggle — see comment in applyTargetState().
         p.edit().putBoolean(Prefs.KEY_HAS_SNAP, false).apply();
-        Log.i(TAG, "applyNormalState night=" + night + " invert=" + invert
-                + " order=" + (invertFirst ? "invert_first" : "night_first"));
+        Log.i(TAG, "stop dark=" + dark + " invert=" + inv
+                + " values night=" + night + " invert=" + invert
+                + " order=" + (invertFirst ? "invert_first" : "night_first")
+                + " ok night=" + okNight + " invert=" + okInv);
+    }
+
+    /** Theme write + the public API call that some ROMs need to actually animate it. */
+    private static boolean writeNight(Context c, int night) {
+        boolean ok = putSecureInt(c, KEY_NIGHT, night);
+        setUiMode(c, night == 1 ? UiModeManager.MODE_NIGHT_NO : UiModeManager.MODE_NIGHT_YES);
+        Log.i(TAG, "  write " + KEY_NIGHT + "=" + night + " ok=" + ok);
+        return ok;
+    }
+
+    /** Reverse-colour (inverse) write. */
+    private static boolean writeInvert(Context c, int on) {
+        boolean ok = putSecureInt(c, KEY_INVERSION, on);
+        Log.i(TAG, "  write " + KEY_INVERSION + "=" + on + " ok=" + ok);
+        return ok;
     }
 
     /** Also drive the public API where available (Android 10+). */

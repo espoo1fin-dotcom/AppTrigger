@@ -5,7 +5,7 @@
 > 外加一个独立的 QS WiFi 磁贴与"安装器弹窗自动点击"。
 > 不 root、不 Xposed、不联网。
 
-**当前版本** `v70.33-addback`（versionCode 103）· **minSdk** 29 · **实测** Android 14 / 15 / 16 / 17
+**当前版本** `v70.34-split`（versionCode 104）· **minSdk** 29 · **实测** Android 14 / 15 / 16 / 17
 
 <sub>English: A single-purpose Android automation app that flips system settings when a chosen app
 enters or leaves the foreground, plus a Quick Settings Wi-Fi tile and an unattended installer-dialog
@@ -169,7 +169,7 @@ adb shell cmd statusbar add-tile com.example.apptrigger/.WifiTileService
 |---|---|---|
 | [`AGENTS.md`](AGENTS.md) | **接手契约**：开工顺序、代码地图、红线、验证命令、自动化陷阱 | 第一次碰这个仓库 |
 | [`docs/TRACEABILITY_AppTrigger_v1.0.md`](docs/TRACEABILITY_AppTrigger_v1.0.md) | **追溯矩阵**（脚本生成）：FR/NFR/L → 类 → `file:line` → 验收命令 + 反向索引 + prefs 字典 | 要改某条需求、想确认它落在哪 |
-| [`docs/SRS_AppTrigger_v1.0.md`](docs/SRS_AppTrigger_v1.0.md) | **需求规格说明书** v1.1：14 条 FR + 9 条 NFR + 7 条限制 + 验收矩阵 + 版本链 | 要"应该做什么 / 怎么验收" |
+| [`docs/SRS_AppTrigger_v1.0.md`](docs/SRS_AppTrigger_v1.0.md) | **需求规格说明书** v1.1：15 条 FR + 9 条 NFR + 7 条限制 + 验收矩阵 + 版本链 | 要"应该做什么 / 怎么验收" |
 | [`docs/HDD_AppTrigger_v1.0.md`](docs/HDD_AppTrigger_v1.0.md) | **详细设计文档** v1.1：分层、线程模型、prefs 字典、9 模块详设、时序、ADR | 要改代码 / 交接 |
 | [`docs/SECURITY_REVIEW_AppTrigger_v1.0.md`](docs/SECURITY_REVIEW_AppTrigger_v1.0.md) | 安全评审 + release 签名修复记录 | 发布前必读 |
 | [`DESIGN.md`](DESIGN.md) | 早期设计说明（中文，需求→功能→代码映射） | 看历史决策 |
@@ -188,7 +188,8 @@ adb shell cmd statusbar add-tile com.example.apptrigger/.WifiTileService
 | v70.30-idlelabel | 100 | idle 文案秒数跟随配置 |
 | v70.31-pickeronly | 101 | 移除手动包名输入，picker 唯一入口 |
 | v70.32-a17notile | 102 | A17+ 不再提供"添加磁贴" |
-| **v70.33-addback** | **103** | 修复"关得掉、加不回"：`removeTile()` 一律恢复组件 ENABLED |
+| **v70.34-split** | **104** | START / STOP 各拆两个独立动作（浅深色 / 反色）+ 各自顺序，OFF 的动作不写入 |
+| v70.33-addback | 103 | 修复"关得掉、加不回"：`removeTile()` 一律恢复组件 ENABLED |
 
 ---
 

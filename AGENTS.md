@@ -77,6 +77,8 @@
 | 用 `settings put secure sysui_qs_tiles` 改列表 | SystemUI 会毫秒级还原，且需 `STATUS_BAR` 权限 |
 | 给 a11y 收窄 `packageNames` 了事 | 前台检测依赖**所有 app** 的 `typeWindowStateChanged`，正确的收法是去掉 `typeViewTextChanged` |
 | `adb` 命令不带 `-s <serial>` | 构建机上常有多台设备在线，必然报 `more than one device` |
+| 把某个相位的动作写死成"两个一起做" | FR-15：START/STOP 各有 `start_dark`/`start_invert`、`stop_dark`/`stop_invert`，为 OFF 的动作**一次写入都不能发**（含 `setUiMode`）；顺序只由该相位的 `*_order` 决定 |
+| 在 `SettingsController` 里直接 `putSecureInt` 写 night/invert | 必须走 `writeNight()` / `writeInvert()`，否则丢掉 `setUiMode` 跟随和 `write <key>=<v>` 顺序日志（验收就靠这行日志的先后） |
 
 ## 6. 验证方法（别只看"看起来对"）
 
