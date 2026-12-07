@@ -259,8 +259,14 @@ public final class ForegroundTracker {
 
     /** Called when the service/device restarts so we do not trust a stale inTarget flag. */
     public static synchronized void reset(Context c) {
-        Log.d(TAG, "reset (inTarget was " + inTarget + ")");
-        if (inTarget) {
+        // v70.35: inTarget is a static field, so a killed process comes back with
+        // inTarget=false while the screen may still be inverted. has_snap is the
+        // persistent "we changed something and never undid it" marker — trust it
+        // too, otherwise a crash / force-stop / reboot leaves reverse colour on
+        // forever with nobody left to clear it.
+        boolean outstanding = Prefs.get(c).getBoolean(Prefs.KEY_HAS_SNAP, false);
+        Log.d(TAG, "reset (inTarget was " + inTarget + ", outstanding=" + outstanding + ")");
+        if (inTarget || outstanding) {
             SettingsController.applyNormalState(c);
         }
         inTarget = false;

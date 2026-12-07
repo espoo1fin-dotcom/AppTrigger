@@ -1,7 +1,7 @@
 # AppTrigger 追溯矩阵（FR / NFR / L → 设计 → 代码 → 验收）
 
 > 本文件由 `python tools/gen_traceability.py` **从源码生成**，请勿手改。
-> 内容指纹 `74bdca38fb30`（31 条需求 / 101 个锚点）。指纹 = sha256(ID + 路径:行号 + 命中代码)，**源码一动就变**，与 commit 无关 —— CI 重生成后比对即可发现漂移。
+> 内容指纹 `341743c03def`（31 条需求 / 101 个锚点）。指纹 = sha256(ID + 路径:行号 + 命中代码)，**源码一动就变**，与 commit 无关 —— CI 重生成后比对即可发现漂移。
 
 ## 0. 给接手者（人或 AI）的读法
 
@@ -61,7 +61,7 @@
 | `app/src/main/java/com/example/apptrigger/ConfigActivity.java:548` | `private void showPackagePicker() {` | 唯一目标选择入口（v70.31 移除手动输入框） |
 | `app/src/main/java/com/example/apptrigger/ConfigActivity.java:688` | `.putString(Prefs.KEY_TARGETS, s).apply();` | SAVE SELECTION 写盘 |
 | `app/src/main/java/com/example/apptrigger/Prefs.java:77` | `public static String targets(Context c) {` | 读目标列表（带静态缓存 + 变更监听） |
-| `app/src/main/java/com/example/apptrigger/ForegroundWatcherService.java:126` | `private static boolean wanted(Context c) {` | enabled && targets 非空 才调度 |
+| `app/src/main/java/com/example/apptrigger/ForegroundWatcherService.java:128` | `private static boolean wanted(Context c) {` | enabled && targets 非空 才调度 |
 | `app/src/main/java/com/example/apptrigger/ForegroundTracker.java:120` | `public static synchronized void onForegroundPackage(Context c, String pkg) {` | 进入/退出状态机入口 |
 
 **验收**：`adb shell settings get secure sysui_qs_tiles` 无关；改完目标后 `adb shell dumpsys package com.example.apptrigger | grep -A2 'shared_prefs'` 不适用 —— 用日志 `ForegroundTracker: enter/exit pkg=` 判定。
@@ -73,8 +73,8 @@
 | 位置 | 代码 | 作用 |
 |---|---|---|
 | `app/src/main/java/com/example/apptrigger/TriggerAccessibilityService.java:120` | `public void onAccessibilityEvent(AccessibilityEvent event) {` | 主检测源（事件驱动） |
-| `app/src/main/java/com/example/apptrigger/ForegroundWatcherService.java:241` | `static void pollOnce(Context c) {` | 轮询 + 双源融合决策 |
-| `app/src/main/java/com/example/apptrigger/ForegroundWatcherService.java:438` | `private static String mruPackage(UsageStatsManager usm, long now) {` | UsageStats 取最近前台包 |
+| `app/src/main/java/com/example/apptrigger/ForegroundWatcherService.java:263` | `static void pollOnce(Context c) {` | 轮询 + 双源融合决策 |
+| `app/src/main/java/com/example/apptrigger/ForegroundWatcherService.java:460` | `private static String mruPackage(UsageStatsManager usm, long now) {` | UsageStats 取最近前台包 |
 | `app/src/main/java/com/example/apptrigger/ForegroundWatcherService.java:37` | `private static final long POLL_FAST_MS = 400L;` | 冲突加速采样周期 |
 | `app/src/main/java/com/example/apptrigger/ForegroundWatcherService.java:39` | `private static final int FAST_TICKS_MAX = 4;` | 加速采样次数上限 |
 | `app/src/main/java/com/example/apptrigger/ForegroundTracker.java:63` | `public static void setAccessibilityBound(boolean bound) { accessibilityBound = bound; }` | a11y 绑定状态（决定是否降级到 usage） |
@@ -207,7 +207,7 @@
 | 位置 | 代码 | 作用 |
 |---|---|---|
 | `app/src/main/java/com/example/apptrigger/BootReceiver.java:15` | `public void onReceive(Context c, Intent intent) {` | 开机广播入口 |
-| `app/src/main/java/com/example/apptrigger/ForegroundWatcherService.java:688` | `public static void start(Context c) {` | 重启常驻服务 |
+| `app/src/main/java/com/example/apptrigger/ForegroundWatcherService.java:710` | `public static void start(Context c) {` | 重启常驻服务 |
 | `app/src/main/java/com/example/apptrigger/SmartDark.java:175` | `public static void armBoot(Context c) {` | 开机补 SmartDark（含 1 分钟节流） |
 
 **验收**：重启后不打开 app，直接进目标 app 仍触发切换。
@@ -220,7 +220,7 @@
 |---|---|---|
 | `app/src/main/java/com/example/apptrigger/ConfigActivity.java:733` | `private void refreshStatus() {` | 诊断区刷新 |
 | `app/src/main/java/com/example/apptrigger/WifiMode.java:132` | `public static String source(Context c) { return sp(c).getString(KEY_SRC, "none"); }` | 能力来源（direct/panel/observed ON/OFF） |
-| `app/src/main/java/com/example/apptrigger/SettingsController.java:215` | `public static String status(Context c) {` | 最近一次写入结果 |
+| `app/src/main/java/com/example/apptrigger/SettingsController.java:223` | `public static String status(Context c) {` | 最近一次写入结果 |
 | `app/src/main/java/com/example/apptrigger/Prefs.java:34` | `public static final String KEY_LAST_ERROR = "last_error";` | 最近错误落盘 |
 
 **验收**：界面字段与 `settings get` / `dumpsys` 逐项对照一致。
@@ -252,8 +252,8 @@
 | `app/src/main/java/com/example/apptrigger/Prefs.java:143` | `public static boolean stopInvertFirst(Context c) {` | STOP 顺序（回落旧键） |
 | `app/src/main/java/com/example/apptrigger/SettingsController.java:126` | `public static void applyTargetState(Context c) {` | START：按开关 + 顺序写 |
 | `app/src/main/java/com/example/apptrigger/SettingsController.java:157` | `public static void applyNormalState(Context c) {` | STOP：按开关 + 顺序写 |
-| `app/src/main/java/com/example/apptrigger/SettingsController.java:191` | `private static boolean writeNight(Context c, int night) {` | 深色写入原语（含 setUiMode） |
-| `app/src/main/java/com/example/apptrigger/SettingsController.java:199` | `private static boolean writeInvert(Context c, int on) {` | 反色写入原语 |
+| `app/src/main/java/com/example/apptrigger/SettingsController.java:199` | `private static boolean writeNight(Context c, int night) {` | 深色写入原语（含 setUiMode） |
+| `app/src/main/java/com/example/apptrigger/SettingsController.java:207` | `private static boolean writeInvert(Context c, int on) {` | 反色写入原语 |
 | `app/src/main/java/com/example/apptrigger/ConfigActivity.java:875` | `private void refreshPlan() {` | 实时 Effective plan 预览 |
 | `app/src/main/java/com/example/apptrigger/ConfigActivity.java:849` | `private void showOrderPicker(final boolean isStart) {` | 顺序选择对话框（按相位） |
 
@@ -267,7 +267,7 @@
 
 | 位置 | 代码 | 作用 |
 |---|---|---|
-| `app/src/main/java/com/example/apptrigger/ForegroundWatcherService.java:126` | `private static boolean wanted(Context c) {` | 总闸 |
+| `app/src/main/java/com/example/apptrigger/ForegroundWatcherService.java:128` | `private static boolean wanted(Context c) {` | 总闸 |
 | `app/src/main/java/com/example/apptrigger/ForegroundWatcherService.java:78` | `private static boolean idleNoTarget;` | 无目标标记 |
 
 **验收**：清空目标后 40 s 内轮询日志 0 条。
@@ -322,7 +322,7 @@ _无代码锚点_ —— 该条靠约束或测试方法学成立。
 | 位置 | 代码 | 作用 |
 |---|---|---|
 | `app/src/main/java/com/example/apptrigger/ForegroundWatcherService.java:59` | `Executors.newSingleThreadScheduledExecutor();` | 唯一自建线程池 |
-| `app/src/main/java/com/example/apptrigger/ForegroundWatcherService.java:661` | `private void startAsForeground() {` | 常驻通知 |
+| `app/src/main/java/com/example/apptrigger/ForegroundWatcherService.java:683` | `private void startAsForeground() {` | 常驻通知 |
 
 **验收**：`dumpsys meminfo <pkg> | grep TOTAL PSS`、`top -H -p <pid>`、`dumpsys power | grep -i wakelock`。
 
@@ -344,8 +344,8 @@ _无代码锚点_ —— 该条靠约束或测试方法学成立。
 | 位置 | 代码 | 作用 |
 |---|---|---|
 | `app/src/main/java/com/example/apptrigger/ForegroundWatcherService.java:50` | `*   - a killed process comes back through START_STICKY -> onCreate -> tick.` | 进程被杀后自恢复 |
-| `app/src/main/java/com/example/apptrigger/ForegroundWatcherService.java:710` | `private boolean resumeIfTopChanged(Context c) {` | 重启后补判定 |
-| `app/src/main/java/com/example/apptrigger/ForegroundWatcherService.java:112` | `private void scheduleNext(long delay) {` | 单定时器（不叠加） |
+| `app/src/main/java/com/example/apptrigger/ForegroundWatcherService.java:732` | `private boolean resumeIfTopChanged(Context c) {` | 重启后补判定 |
+| `app/src/main/java/com/example/apptrigger/ForegroundWatcherService.java:114` | `private void scheduleNext(long delay) {` | 单定时器（不叠加） |
 
 **验收**：`adb shell am crash com.example.apptrigger` 后 10 s 内服务重现，功能不丢。
 
@@ -483,7 +483,7 @@ _无代码锚点_ —— 该条靠约束或测试方法学成立。
 - NFR：9 条；其中 1 条无代码锚点（约束类，验收为 grep/测量）。
 - L：7 条；其中 2 条无代码锚点（测试方法学）。
 - 锚点总数：**101**，全部指向真实存在且可正则命中的行。
-- 内容指纹：`74bdca38fb30`（CI 以 `--check` + 重生成比对作为门禁）。
+- 内容指纹：`341743c03def`（CI 以 `--check` + 重生成比对作为门禁）。
 
 ## 8. 维护规则
 

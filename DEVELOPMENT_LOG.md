@@ -825,3 +825,26 @@ Automation note that cost a round: with `smart_dark=true` (default) a fresh inst
 re-opens Developer options ~10 s after the accessibility service rebinds, which steals
 focus from ConfigActivity mid-test. Setting `debug.hwui.force_dark=true` over adb stops the
 auto one-tap and keeps the UI still.
+
+## v70.35-recover (105) — 反色"回不来"的三处加固
+
+用户报告：**"app exist, but screen is in inverse color, didn't recover"**（离开目标应用后屏幕仍是反色）。
+v70.34 相位化把写入拆开之后，出现了三条"反色没有回收者"的路径，全部在 1265 上复现并修掉：
+
+| # | 触发条件 | 旧行为 | 修复 |
+|---|---|---|---|
+| 1 | `exit_mode=restore` 且 `snap_invert=1`（快照被上一次会话污染） | STOP 写 `invert=1`，屏幕永久反色 | `applyNormalState()` 把 restore 的 invert 强制降为 0，日志 `restore: snapshot invert=1 refused — writing 0` |
+| 2 | 进程被杀 / `am force-stop` / 重启，且当时处于反色 | `inTarget` 是静态字段，重启后为 false ⇒ `reset()` 不回收，无人解锁 | `reset()` 增加 `has_snap` 判断：`inTarget \|\| outstanding` 都执行 `applyNormalState()` |
+| 3 | 检测失明（a11y 被解绑 / usage access 被拒），进程还活着 | 永远等不到 EXIT 事件 | `tick()` 增加 stuck-state 看门狗：`has_snap` 置位且无目标在跟踪超过 3 s 就收回 |
+
+实测（HH2601AF1265U00091，HYMA_A10 / A16，v70.35-recover debug）：
+
+```
+A  fixed + reverse-only       baseline invert=0 → 进入 1 → recents 0 → 点回 1   ✅ 无回归
+B  进入后 am force-stop        杀进程时 invert=1 / has_snap=1
+                               重启应用 8 s 后 invert=0 / has_snap=0            ✅ 自愈
+C  restore + snap_invert=1     进入 1 → recents 0（日志 refused，写 0）          ✅ 不再恢复成反色
+```
+
+产物：`AppTrigger-v70.35-recover.apk`（debug，DUT 用）/ `AppTrigger-v70.35-recover-rel.apk`
+（release，`CN=AppTrigger`，md5 `223a6a1f40d3c9b87953d61f83c9838f`，已投 `Z:/tmp/`）。

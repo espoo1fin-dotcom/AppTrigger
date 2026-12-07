@@ -3,7 +3,7 @@
 | 项 | 值 |
 |---|---|
 | 文档编号 | SRS-APPTRIGGER-001 |
-| 版本 | **v1.1**（对应软件 v70.34-split / versionCode 104） |
+| 版本 | **v1.1**（对应软件 v70.35-recover / versionCode 105） |
 | 文档版本策略 | **v1.1 起，后续所有需求均并入本版**，直到用户明确要求升 v1.2 或更高 |
 | 日期 | 2026-12-01 |
 | 适用包名 | `com.example.apptrigger` |
@@ -298,3 +298,4 @@
 | v70.32-a17notile | 102 | FR-09（v1.1 修订）/ L-07 | A17+（sdk ≥ 37）配置页不再提供"添加磁贴"勾选框，改为一句话说明；A12–A16 行为不变 |
 | v70.33-addback | 103 | FR-09（v1.1 修订）/ L-01 | 修复"关得掉、加不回"：`removeTile()` 无论成败都把组件恢复为 ENABLED；新增 re-enable 后的二次校验（`settledPresent` 400 ms），避免 ROM 从自己的缓存把磁贴塞回来 |
 | v70.34-split | 104 | FR-15 | START/STOP 各拆两个独立动作（浅深色 / 反色）+ 各自顺序；OFF 的动作不写入；默认与 103 等价 |
+| v70.35-recover | 105 | FR-15（v1.1 修订）/ NFR-04 | 反色永不"恢复为 ON"：restore 模式下 `snap_invert=1` 一律按 0 写并打 `refused` 警告；`has_snap` 作为"状态未收回"持久标记，进程被杀 / 强停 / 重启后由 `reset()` 与 tick 看门狗自动收回反色（3 s 宽限，避免启动瞬间闪一下） |

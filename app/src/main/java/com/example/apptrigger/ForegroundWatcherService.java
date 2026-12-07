@@ -76,6 +76,8 @@ public class ForegroundWatcherService extends Service {
     private static int fastTicks = 0;
     /** v70.25: true while the poll loop is parked because nothing is monitored. */
     private static boolean idleNoTarget;
+    /** v70.35: first tick at which a modified state looked abandoned (0 = not stuck). */
+    private static long stuckSinceMs;
     private static volatile ForegroundWatcherService instance;
 
     @Override
@@ -148,6 +150,26 @@ public class ForegroundWatcherService extends Service {
         if (idleNoTarget) {
             idleNoTarget = false;
             Log.i(TAG, "poll resumed: an app is being monitored again");
+        }
+        // v70.35: stuck-state watchdog. has_snap means "we modified the system and
+        // never undid it". With no target tracked any more (inTarget=false) the owner
+        // of that change is gone — killed process, force-stop, reboot, or the detector
+        // went blind (a11y unbound). Nothing else would ever clear the reverse colour,
+        // so clear it here after a short grace period (avoids flicker mid-launch).
+        if (!ForegroundTracker.isInTarget()
+                && Prefs.get(this).getBoolean(Prefs.KEY_HAS_SNAP, false)
+                && ScreenGate.allowed(this)) {
+            long nowMs = System.currentTimeMillis();
+            if (stuckSinceMs == 0L) {
+                stuckSinceMs = nowMs;
+            } else if (nowMs - stuckSinceMs > 3000L) {
+                Log.w(TAG, "stuck state: has_snap set but no target tracked — restoring");
+                try { SettingsController.applyNormalState(this); }
+                catch (Throwable t) { Log.w(TAG, "stuck-state restore error: " + t.getMessage()); }
+                stuckSinceMs = 0L;
+            }
+        } else {
+            stuckSinceMs = 0L;
         }
         long delay;
 

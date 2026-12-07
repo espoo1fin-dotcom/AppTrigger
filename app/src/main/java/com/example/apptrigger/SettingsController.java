@@ -167,6 +167,14 @@ public final class SettingsController {
                 && p.getBoolean(Prefs.KEY_HAS_SNAP, false);
         int night = restore ? p.getInt(Prefs.KEY_SNAP_NIGHT, 2) : 2;      // dark ON by default
         int invert = restore ? p.getInt(Prefs.KEY_SNAP_INVERT, 0) : 0;    // inversion OFF
+        // v70.35: never "restore" inversion to ON. A snapshot taken while the screen
+        // was already inverted (leftover from a killed process, or a session whose
+        // STOP action was off) would otherwise keep the screen inverted for good —
+        // exactly the "app left, colour never came back" report.
+        if (invert != 0) {
+            Log.w(TAG, "restore: snapshot invert=" + invert + " refused — writing 0");
+            invert = 0;
+        }
         // Write order is user-adjustable per phase. Default is invert OFF first, then
         // dark ON, so the inversion is cleared before the theme flips (avoids a brief
         // inverted-dark flash on ROMs that animate the night-mode change).
