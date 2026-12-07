@@ -314,10 +314,29 @@ public class ForegroundWatcherService extends Service {
             usageTop = active;
             Log.i(TAG, "ENTER by fresh FG event: " + active);
         }
+        if (!targetByUsage && targetByActive && ForegroundTracker.overviewWasOnTop()) {
+            // v70.36 — THE RECENTS-RETURN FIX.
+            // Tapping a recents card resumes an activity that was only paused, and
+            // the HMD does not bump its lastTimeUsed for that (measured 1265:
+            // usage stayed com.android.launcher3 the whole time). The old code then
+            // demanded 1500 ms of sustained focus before believing the app was
+            // really back: MARK -> write took 3187 ms, versus 462 ms on launch and
+            // 459 ms going to recents.
+            // A residual recents CARD is never FOCUSED (v25/v40), and we only get
+            // here when a previous tick really saw the overview surface focused,
+            // so a focused+visible target window now IS the user returning.
+            targetByUsage = true;
+            usageTop = active;
+            Log.i(TAG, "ENTER by overview-return: " + active);
+        }
         // Two live sources agree the target is on screen right now.
         boolean strong = targetByUsage && targetByActive;
         // v38: is the FOCUSED window a launcher / recents / search surface?
         boolean activeOverview = active != null && isOverviewSurface(active);
+        // v70.36: this is a LIVE window read, not an event — the only trustworthy
+        // proof that the user really is sitting on the launcher / recents panel.
+        // It is the licence for the fast return path below.
+        if (activeOverview) ForegroundTracker.noteOverviewOnTop();
         pollUnsettled = false;
 
         // Target "left the top": a target package whose LATEST lifecycle event
@@ -369,6 +388,16 @@ public class ForegroundWatcherService extends Service {
             // A focused, visible TARGET window wants ENTER, but a residual recents
             // card looks identical, so demand corroboration: UsageStats agreeing, or
             // a target RESUMED event fresh enough that targetByUsage was set above.
+            if (ForegroundTracker.isInTarget()) {
+                // v70.36: the desired state is already applied — never run the
+                // corroboration hold here. It used to burn a 400 ms fast burst for
+                // ever while UsageStats lagged (4 "ENTER held" lines per ~2 s,
+                // each with a window walk + a UsageStats query, for as long as the
+                // app stayed on top).
+                enterHoldTicks = 0;
+                enterHoldSinceMs = 0L;
+                return;
+            }
             if (targetByUsage) {
                 decision = active;
                 enterHoldTicks = 0;

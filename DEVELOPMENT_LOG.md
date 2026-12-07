@@ -848,3 +848,64 @@ C  restore + snap_invert=1     进入 1 → recents 0（日志 refused，写 0�
 
 产物：`AppTrigger-v70.35-recover.apk`（debug，DUT 用）/ `AppTrigger-v70.35-recover-rel.apk`
 （release，`CN=AppTrigger`，md5 `223a6a1f40d3c9b87953d61f83c9838f`，已投 `Z:/tmp/`）。
+
+## v70.36-recents (106) — 从最近任务返回时反色明显变慢
+
+用户反馈：**"when the tested APP back from recent view, it's much slower to inverse the color as
+compare to start, exit, or go to recent view."**
+
+### 实测（HH2601AF1265U00091 / HYMA_A10 / A16，reverse-only + fixed，target=com.android.settings）
+
+以 `log -t MARK` 打点，取 MARK → `SettingsController: write` 的时间差（v70.35，修复前）：
+
+| 相位 | 耗时 |
+|---|---|
+| A 从桌面启动 app | 462 ms |
+| B app → 最近任务 | 459 ms |
+| **C 最近任务 → 点回 app** | **3187 ms** |
+
+C 的日志暴露了全部原因：
+
+```
+ENTER held #1..#4: active=com.android.settings not corroborated by usage=com.android.launcher3
+ENTER pending (focus held 1161ms): active=com.android.settings usage=com.android.launcher3
+ENTER accepted (focus sustained 2691ms, usage=com.android.launcher3)
+```
+
+点最近任务卡片只是 **resume** 一个已被 pause 的 Activity，HMD 不为它刷新 `lastTimeUsed`，
+于是 `usageTop` 一直是 launcher3 ⇒ `targetByUsage=false` ⇒ 走 `ENTER_SUSTAIN_MS=1500` 的
+"焦点持续" 佐证路径；4 个 400 ms 快 tick 用完后回到 1500 ms 常规节奏，再等一拍才 accept
+⇒ 3.1 s。
+
+### 修法（三处，均在检测层，不动写入逻辑）
+
+| # | 改动 | 说明 |
+|---|---|---|
+| 1 | `ForegroundTracker.noteOverviewOnTop()/overviewWasOnTop()` | 只有**轮询实际读到焦点窗口 = 概览面**（launcher / SystemUI）才记录时间戳。故意不记 a11y 事件：滑动回桌面时 launcher 事件先到、app 窗口还持有焦点，信事件会重现 v36 的 "on→off→on" 闪烁 |
+| 2 | `pollOnce()` 新增 `ENTER by overview-return` | `targetByActive && !targetByUsage && overviewWasOnTop()` ⇒ 判为真实返回（recents 里的**卡片永远不会拿到焦点**，这是 v25/v40 已验证的事实），直接 `strong=true` 走 ENTER |
+| 3 | `targetByActive` 分支 `isInTarget()` 早退 | 状态已正确时不再跑佐证循环。旧代码在 app 停留期间每 400 ms 打 4 行 `ENTER held`，每行都带一次窗口遍历 + UsageStats 查询 |
+
+### 修复后实测（v70.36-recents debug）
+
+| 相位 | 修复前 | 修复后 |
+|---|---|---|
+| A 从桌面启动 | 462 ms | 873 ms（受 1500 ms 轮询相位影响，属正常抖动） |
+| B → 最近任务 | 459 ms | 421 ms |
+| **C 最近任务 → 点回** | **3187 ms** | **512 ms** |
+| D 第二次 → 最近任务 | — | 464 ms |
+| E 第二次 → 点回 | — | **512 ms** |
+
+C/E 日志均为 `ENTER by overview-return: com.android.settings` → `write ...=1`，
+不再出现 `ENTER held` 行。
+
+### 回归验证（无闪烁）
+
+```
+F  app → HOME        EXIT 一次（756.128 → write 0 @756.130），之后无任何 re-ENTER
+H  app → HOME（二次） EXIT 一次，无 re-ENTER
+```
+滑动/按键回桌面时不会因为 "overview 时间戳" 被误触发而闪一下 —— 因为该时间戳只由
+"焦点确实在概览面" 的轮询观测产生，动画期间焦点仍在 app 窗口。
+
+产物：`AppTrigger-v70.36-recents.apk`（debug，DUT）/ `AppTrigger-v70.36-recents-rel.apk`
+（release，`CN=AppTrigger`，md5 `09a38c74b9d9bda83ec5d8a95e9c7f12`，已投 `Z:/tmp/`）。

@@ -36,6 +36,15 @@ public final class ForegroundTracker {
     // the UsageStats cross-check window — not for the hard-close guard.
     private static volatile long lastAnyExitMs = 0L;
     private static final long POST_EXIT_GUARD_MS = 2000L;
+    // v70.36: last moment a POLL actually saw the FOCUSED window owned by an
+    // overview surface (launcher / recents / SystemUI). Recorded only from a live
+    // window read, never from an accessibility event: a swipe-home emits the
+    // launcher event while the app window is still focused for the animation, so
+    // trusting the event would let us re-ENTER mid-swipe (the old flash bug).
+    // A recents CARD is active but never FOCUSED (v25/v40), therefore
+    // "overview was focused, now a target window is focused" is a real return.
+    private static volatile long overviewOnTopMs = 0L;
+    private static final long OVERVIEW_TRUST_MS = 6000L;
     // v23: unlock-restore retry cadence (300 ms via kick, capped by the watcher).
     private static final long UNLOCK_RETRY_MS = 300L;
     // Set when unlock restore is still pending; the watcher retries on its ticks.
@@ -62,6 +71,21 @@ public final class ForegroundTracker {
 
     public static void setAccessibilityBound(boolean bound) { accessibilityBound = bound; }
     public static boolean isAccessibilityBound() { return accessibilityBound; }
+
+    /**
+     * v70.36: called by the poll only when the LIVE focused window belongs to an
+     * overview surface. This is the licence to skip the UsageStats corroboration
+     * hold on the way back — see {@link #overviewWasOnTop()}.
+     */
+    public static void noteOverviewOnTop() {
+        overviewOnTopMs = System.currentTimeMillis();
+    }
+
+    /** True if an overview surface held focus moments ago (recents/home return). */
+    public static boolean overviewWasOnTop() {
+        long t = overviewOnTopMs;
+        return t > 0L && System.currentTimeMillis() - t < OVERVIEW_TRUST_MS;
+    }
 
     /**
      * Screen turned off. The lock screen must not inherit the target's
@@ -139,6 +163,7 @@ public final class ForegroundTracker {
     private static void enter(Context c) {
         inTarget = true;
         lastEnterMs = System.currentTimeMillis();
+        overviewOnTopMs = 0L;   // v70.36: the licence is single-use
         markTransition();
         SettingsController.applyTargetState(c);
     }
@@ -270,6 +295,7 @@ public final class ForegroundTracker {
             SettingsController.applyNormalState(c);
         }
         inTarget = false;
+        overviewOnTopMs = 0L;
         markTransition();
         lastPkg = null;
     }

@@ -3,7 +3,7 @@
 | 项 | 值 |
 |---|---|
 | 文档编号 | HDD-APPTRIGGER-001 |
-| 版本 | **v1.1**（对应软件 v70.35-recover / versionCode 105） |
+| 版本 | **v1.1**（对应软件 v70.36-recents / versionCode 106） |
 | 文档版本策略 | v1.1 起后续需求并入本版，直到用户指定 v1.2+ |
 | 日期 | 2026-12-01 |
 | 代码规模 | 17 个 Java 类，5834 行；APK 70,262 B |
@@ -489,3 +489,4 @@ adb -s $D shell cat /proc/$P/io > /tmp/t1; diff /tmp/t0 /tmp/t1   # write_bytes 
 | v1.1 | v70.33-addback (103) | `WifiTileService.removeTile()`：`settledGone` 之后**无条件**把组件恢复 `COMPONENT_ENABLED_STATE_ENABLED`（禁用组件在 QS 编辑器中不可见 ⇒ 关掉后无法手动加回），并用 `settledPresent(400 ms)` 二次校验；返回 true 仅当"组件可添加且磁贴确实不在列表" |
 | v1.1 | v70.34-split (104) | `SettingsController` 相位化：`start_dark`/`start_invert`/`start_order` + `stop_dark`/`stop_invert`/`stop_order` 六个新键；OFF 的动作不写入、不调 `setUiMode`；`stop_order` 缺失时回落 `recover_order`；`ConfigActivity` §2 改为 START/STOP 两组勾选 + 两个顺序按钮 + 实时 "Effective plan" 预览 |
 | v1.1 | v70.35-recover (105) | 反色回收加固：① `applyNormalState()` 在 restore 模式下把 `snap_invert != 0` 一律降为 0（`Log.w "refused"`），杜绝"快照被自己的写入污染 → STOP 把反色又恢复成 ON"；② `has_snap` 复用为持久"状态未收回"标记，`ForegroundTracker.reset()` 在 `inTarget == false` 但 `has_snap == true` 时也执行 `applyNormalState()`（进程被杀/强停后 `inTarget` 静态字段已归零，原来无人回收）；③ `ForegroundWatcherService.tick()` 增加 stuck-state 看门狗：`has_snap` 置位且无目标在跟踪超过 3 s 即收回（覆盖 a11y 掉线导致检测失明的场景） |
+| v1.1 | v70.36-recents (106) | 从最近任务返回的 START 延迟修复：① `ForegroundTracker.noteOverviewOnTop()/overviewWasOnTop()` —— 只有**轮询实际读到焦点窗口属于概览面**（launcher / SystemUI）才记时间戳，a11y 事件不记（滑动回桌面时 launcher 事件先到、app 窗口仍持有焦点，信事件会重新触发 v36 的闪烁）；② `pollOnce()` 新增 `ENTER by overview-return` 快路径：`targetByActive && !targetByUsage && overviewWasOnTop()` 即判为真实返回，`strong=true` 直接 ENTER，跳过 1500 ms `ENTER_SUSTAIN_MS` 佐证等待；③ `targetByActive` 分支增加 `isInTarget()` 早退，避免状态已正确时仍每 400 ms 跑一轮窗口遍历 + UsageStats 查询 |
