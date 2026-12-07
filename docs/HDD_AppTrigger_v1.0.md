@@ -3,7 +3,7 @@
 | 项 | 值 |
 |---|---|
 | 文档编号 | HDD-APPTRIGGER-001 |
-| 版本 | **v1.1**（对应软件 v70.39-permblue / versionCode 109） |
+| 版本 | **v1.2**（对应软件 v70.40-wifissid / versionCode 110） |
 | 文档版本策略 | v1.1 起后续需求并入本版，直到用户指定 v1.2+ |
 | 日期 | 2026-12-01 |
 | 代码规模 | 17 个 Java 类，5834 行；APK 70,262 B |
@@ -255,6 +255,21 @@ t.setState(...); t.setLabel("WiFi"); t.setContentDescription(...); t.updateTile(
 
 `inQs(c)`：读 `settings get secure sysui_qs_tiles` 是否含包名，作为勾选框的真实状态源。
 
+#### 4.7.1 副标题：当前网络名（v70.40，`WifiName` 81 行）
+
+`Tile#setLabel()` 固定 `WiFi`，`Tile#setSubtitle()` 显示 SSID。写入点在 `WifiTileService.refresh()`：
+
+```java
+String ssid = on ? WifiName.shorten(WifiName.connectedSsid(this), 24) : null;
+...
+try { t.setSubtitle(ssid); } catch (Throwable x) { ... }
+```
+
+- **只有真名才画**：`WifiName` 清理返回串（去 `"` 包裹、拒 `<unknown ssid>`、拒 `0x…`），失败一律 `null` → `setSubtitle(null)` 清空。绝不出现占位串。
+- **两级探测**：① `WifiManager#getConnectionInfo()`（需 `ACCESS_WIFI_STATE`，SSID 还受定位门槛限制）；② `ConnectivityManager#getNetworkCapabilities(active)#getTransportInfo()`（需 `ACCESS_NETWORK_STATE`）。实测无定位授权时两条都被脱敏，因此把探测结果打成一行日志 `ssid: … via <source>` / `ssid: unavailable (… fine-location=…)`，便于现场判断"是权限没了还是没连上"。
+- **平台门槛（不可绕）**：A10+ 需要 `ACCESS_FINE_LOCATION` **且** 系统定位开关 ON。故 manifest 增加 `ACCESS_NETWORK_STATE`（normal，装包即得）与可选 `ACCESS_FINE_LOCATION/COARSE_LOCATION`（运行时授权）；配置页 §3 新增 `D. Location — …` 项：未授权 → `requestPermissions()`；已授权但开关关 → 跳 `ACTION_LOCATION_SOURCE_SETTINGS`；两者都满足才变蓝（"permission ok, system location is OFF" 是中间态文案）。
+- **刷新与去重**：`wifiRx` 的 `IntentFilter` 同时收 `WIFI_STATE_CHANGED_ACTION` 与 `NETWORK_STATE_CHANGED_ACTION`；`refresh()` 的去重键从 `on` 扩展为 `(on, ssid)`，同状态同名 800 ms 内不重复 `updateTile()`，换网立即重画。`onStartListening()` 每次展开 QS 都会重读一次，所以关/开定位开关后展开一次即生效。
+
 ### 4.8 `WifiMode`（310 行）—— 能力学习与模式判定
 
 ```
@@ -492,3 +507,4 @@ adb -s $D shell cat /proc/$P/io > /tmp/t1; diff /tmp/t0 /tmp/t1   # write_bytes 
 | v1.1 | v70.36-recents (106) | 从最近任务返回的 START 延迟修复：① `ForegroundTracker.noteOverviewOnTop()/overviewWasOnTop()` —— 只有**轮询实际读到焦点窗口属于概览面**（launcher / SystemUI）才记时间戳，a11y 事件不记（滑动回桌面时 launcher 事件先到、app 窗口仍持有焦点，信事件会重新触发 v36 的闪烁）；② `pollOnce()` 新增 `ENTER by overview-return` 快路径：`targetByActive && !targetByUsage && overviewWasOnTop()` 即判为真实返回，`strong=true` 直接 ENTER，跳过 1500 ms `ENTER_SUSTAIN_MS` 佐证等待；③ `targetByActive` 分支增加 `isInTarget()` 早退，避免状态已正确时仍每 400 ms 跑一轮窗口遍历 + UsageStats 查询 |
 | v1.1 | v70.37-a11ywarn (107) | ① `ConfigActivity.refreshA11yWarn()` + `a11yMissing()`：a11y 未绑定（且设置里未列出/总开关关）时显示红色横幅，点击跳无障碍设置；② `ForegroundWatcherService` 一次性 `Log.w "accessibility service NOT bound"`；③ usage-only 路径新增 `freshTargetResumePkg()`（只认**目标** app 的 fresh resume —— 点最近任务卡片时 launcher 的 resume 常晚于 app，取「最新 resume」会漏判）与 `EXIT_HOLD_MAX=1`（无窗口信息时，桶里的「别人在顶层」不足以判退出，但也不多等） |
 | v1.1 | v70.39-permblue (109) | 权限按钮着色：`refreshPermColors()`（`onResume` 调用）三源检查 → `setGranted()` 蓝色加粗 `0xFF1E88E5` / 恢复默认色；`permColorDefault` 在创建时采样，避免主题差异 |
+| v1.2 | v70.40-wifissid (110) | 新增 `WifiName`（两级 SSID 探测 + 去引号 + 拒占位串 + 一次性日志）；`WifiTileService.refresh()` 画副标题、去重键加 SSID；`wifiRx` 兼听 `NETWORK_STATE_CHANGED_ACTION`；manifest +`ACCESS_NETWORK_STATE`（normal）/`ACCESS_FINE_LOCATION`+`ACCESS_COARSE_LOCATION`（运行时可选）；`ConfigActivity` §3 增 `D. Location` 项（`askLocationPermission()` / `hasLocationPermission()` / `locationSwitchOn()` / `onRequestPermissionsResult()`），`refreshPermColors()` 纳入 D |

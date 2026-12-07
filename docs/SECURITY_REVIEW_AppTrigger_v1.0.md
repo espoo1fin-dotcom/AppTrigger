@@ -122,3 +122,27 @@ adb shell cmd statusbar add-tile com.example.apptrigger/.WifiTileService   # 如
 - prefs 归档：`backup/HH0001VAK0440900089-prefs-20261201-175225.xml`（9 个目标包、`enabled=true`、`idle_stop=true/45s`、`wifi_mode=1`）
 - 迁移后 prefs 为默认值（`targets=com.unionpay`、`enabled=true`），用 picker 的 **搜索框**（`Search app name or package`，支持按包名搜）按 9 个包名逐个重选，并从 `Current target(s)` 回读校验，逐字一致
 - 坑：① 该 ROM 的默认输入法是讯飞，`input text` 会被拼音转成汉字（实测 `unionpay` → `com。吃那我人类的。`），必须临时 `ime set com.android.adbkeyboard/.AdbIME` 走 `ADB_INPUT_TEXT` 广播，事后还原 `com.iflytek.inputmethod/.FlyIME`；② picker 是 bottom-sheet，**向下 swipe 会直接 dismiss**，只能单向上滚；③ 表头 `selected (N)` 是打开时的快照，不会实时更新，不能作为计数依据，只能靠 `Current target(s)`
+
+## 7. v70.40 权限面变化（WiFi 磁贴副标题）
+
+新增权限，均为"为了显示已连接网络名"这一件事，**不扩大任何对外攻击面**（仍然无 `INTERNET`、无 exported Provider、无命令执行）：
+
+| 权限 | 类型 | 授权方式 | 用途 | 风险评估 |
+|---|---|---|---|---|
+| `ACCESS_NETWORK_STATE` | normal | 装包即授予 | 让 `ConnectivityManager#getNetworkCapabilities()` 可用（SSID 第二条探测） | 低。只能读连接类型/计费属性，读不到内容 |
+| `ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION` | dangerous（运行时） | 配置页 §3 `D` 项弹系统对话框；或 `adb pm grant` | A10+ 平台**唯一**允许应用看到 SSID 的门槛 | 中（用户可见的隐私授权）。缓解：① 完全可选 —— 不授权只是"磁贴没有副标题"，其他功能零影响；② 应用只在**画磁贴时**调用 `getConnectionInfo()/getNetworkCapabilities()`，不做任何扫描、不落盘、不联网（无 INTERNET 权限，物理上无法外传）；③ 系统定位开关关闭时名字自动消失，用户可用开关随时"临时关闭该能力" |
+
+关键实测结论（HYMA_A10 / A16，1265）：
+
+```
+只有 ACCESS_WIFI_STATE + ACCESS_NETWORK_STATE：
+  probe1 -> "<unknown ssid>"（脱敏）；probe2 抛 SecurityException（缺 ACCESS_NETWORK_STATE）
+加 ACCESS_NETWORK_STATE 后：
+  两条探测都返回脱敏值 -> 无副标题
+加 ACCESS_FINE_LOCATION(已授权) 且系统定位 ON：
+  ssid: "RX-yanfabu(us)" via getConnectionInfo   ✅
+同权限但系统定位 OFF：
+  ssid: unavailable (fine-location=true) -> no subtitle   ← 平台仍脱敏
+```
+
+因此文档与 UI 都明确写了这条门槛，避免用户以为"功能坏了"。

@@ -145,8 +145,12 @@ public final class WifiTileService extends TileService {
                 h.postDelayed(new Runnable() { @Override public void run() { refresh(); } }, 150);
             }
         };
+        IntentFilter f = new IntentFilter(WifiManager.WIFI_STATE_CHANGED_ACTION);
+        // v70.40: the radio being ON is not the same as being CONNECTED, and the
+        // subtitle shows the SSID — so also listen for join/leave of a network.
+        f.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);
         try {
-            registerReceiver(wifiRx, new IntentFilter(WifiManager.WIFI_STATE_CHANGED_ACTION));
+            registerReceiver(wifiRx, f);
         } catch (Throwable t) {
             Log.w(TAG, "register wifi rx failed: " + t);
             wifiRx = null;
@@ -509,6 +513,8 @@ public final class WifiTileService extends TileService {
     /** v70.24: dedupe of updateTile() IPC + log spam (see refresh()). */
     private long lastPaintAt, lastPaintLog;
     private boolean lastPaintedOn;
+    /** v70.40: SSID currently painted — part of the dedupe key, not just the state. */
+    private String lastPaintedSsid;
     private long lastRebind;
 
     /**
@@ -537,6 +543,10 @@ public final class WifiTileService extends TileService {
             return;
         }
         boolean on = optimistic != null ? optimistic.booleanValue() : isOn(this);
+        // v70.40: the tile shows the joined network's name in the sub text. Only
+        // a REAL name is ever painted — when the platform redacts the SSID the
+        // subtitle stays empty instead of showing "<unknown ssid>".
+        String ssid = on ? WifiName.shorten(WifiName.connectedSsid(this), 24) : null;
         // v70.24/v70.27 (light resources): a single tap used to fire refresh()
         // from onClick, the wifi-state broadcast, refreshSoon() x2 and the
         // onStartListening retry — 6.9 updateTile() IPCs per tap were measured
@@ -544,22 +554,33 @@ public final class WifiTileService extends TileService {
         //   - same state within 800 ms is never worth a second paint;
         //   - a real state change is never swallowed (the guard also requires
         //     on == lastPaintedOn), so this is side-effect free.
+        // v70.40: the SSID joins the guard — a network change repaints at once,
+        // repeating the same (state, name) pair still does not.
         long now = SystemClock.uptimeMillis();
-        if (on == lastPaintedOn && now - lastPaintAt < 800L) {
+        boolean sameSsid = ssid == null ? lastPaintedSsid == null : ssid.equals(lastPaintedSsid);
+        if (on == lastPaintedOn && sameSsid && now - lastPaintAt < 800L) {
             satisfied = true;   // tile already shows the right state
             return;
         }
-        if (on != lastPaintedOn || now - lastPaintLog > 1000L) {
+        if (on != lastPaintedOn || !sameSsid || now - lastPaintLog > 1000L) {
             lastPaintLog = now;
             Log.i(TAG, "refresh tile=" + (t == null ? "null" : "ok")
-                    + " state=" + (on ? "ACTIVE" : "INACTIVE"));
+                    + " state=" + (on ? "ACTIVE" : "INACTIVE")
+                    + " ssid=" + (ssid == null ? "none" : "\"" + ssid + "\""));
         }
         lastPaintAt = now;
         lastPaintedOn = on;
+        lastPaintedSsid = ssid;
         if (t == null) return;
         t.setState(on ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
         t.setLabel("WiFi");
-        t.setContentDescription(on ? "WiFi on — tap to turn off" : "WiFi off — tap to turn on");
+        // Tile#setSubtitle is API 29+ (minSdk is 29); guarded because a few ROMs
+        // ship a broken Tile implementation that throws from the setter.
+        try { t.setSubtitle(ssid); } catch (Throwable x) { Log.w(TAG, "setSubtitle: " + x); }
+        t.setContentDescription(on
+                ? (ssid == null ? "WiFi on — tap to turn off"
+                                : "WiFi on, " + ssid + " — tap to turn off")
+                : "WiFi off — tap to turn on");
         t.setIcon(Icon.createWithResource(this, R.drawable.ic_wifi_tile));
         t.updateTile();
         satisfied = true;

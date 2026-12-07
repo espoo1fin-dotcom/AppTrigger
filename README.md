@@ -5,7 +5,7 @@
 > 外加一个独立的 QS WiFi 磁贴与"安装器弹窗自动点击"。
 > 不 root、不 Xposed、不联网。
 
-**当前版本** `v70.39-permblue`（versionCode 109）· **minSdk** 29 · **实测** Android 14 / 15 / 16 / 17
+**当前版本** `v70.40-wifissid`（versionCode 110）· **minSdk** 29 · **实测** Android 14 / 15 / 16 / 17
 
 <sub>English: A single-purpose Android automation app that flips system settings when a chosen app
 enters or leaves the foreground, plus a Quick Settings Wi-Fi tile and an unattended installer-dialog
@@ -194,6 +194,7 @@ adb shell cmd statusbar add-tile com.example.apptrigger/.WifiTileService
 | **v70.36-recents** | **106** | 从最近任务返回的 START 延迟 3187→512 ms（概览面焦点观测 + `ENTER by overview-return` 快路径） |
 | v70.37-a11ywarn | 107 | a11y 被系统关闭时显示告警横幅 + 日志，不再静默降级；usage-only 路径改事件判定 |
 | **v70.39-permblue** | **109** | 权限按钮按授权状态显示：已授权 → **蓝色加粗**（A/B/C 三源分别检查） |
+| **v70.40-wifissid** | **110** | WiFi 磁贴副标题显示已连接网络名（SSID）；无定位授权或系统定位关闭时不显示；配置页新增可选的 `D. Location` 项 |
 
 ---
 

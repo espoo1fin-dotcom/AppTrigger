@@ -15,6 +15,17 @@
          setWifiEnabled() on A10+ needs WRITE_SECURE_SETTINGS (already declared). -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <!-- v70.40: the WiFi tile shows the joined network's name. NetworkCapabilities
+         is the second probe for it (see WifiName) and ConnectivityService refuses
+         the call without this. Normal permission: granted at install, no prompt. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- v70.40: the ONLY way the framework hands an app the SSID of the joined
+         network (A10+ redacts it otherwise — measured on HYMA_A10/A16: with
+         ACCESS_WIFI_STATE + ACCESS_NETWORK_STATE alone every probe returns
+         "<unknown ssid>"). Optional: without it the tile simply shows no
+         subtitle, nothing else changes. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <application
         android:allowBackup="true"

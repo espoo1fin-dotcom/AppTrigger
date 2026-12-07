@@ -1,7 +1,7 @@
 # AppTrigger 追溯矩阵（FR / NFR / L → 设计 → 代码 → 验收）
 
 > 本文件由 `python tools/gen_traceability.py` **从源码生成**，请勿手改。
-> 内容指纹 `cc272f435ad3`（31 条需求 / 101 个锚点）。指纹 = sha256(ID + 路径:行号 + 命中代码)，**源码一动就变**，与 commit 无关 —— CI 重生成后比对即可发现漂移。
+> 内容指纹 `c962ae4eb97f`（33 条需求 / 113 个锚点）。指纹 = sha256(ID + 路径:行号 + 命中代码)，**源码一动就变**，与 commit 无关 —— CI 重生成后比对即可发现漂移。
 
 ## 0. 给接手者（人或 AI）的读法
 
@@ -33,6 +33,8 @@
 | **FR-13** | 状态与诊断展示 | `ConfigActivity` · `WifiMode` · `SettingsController` · `Prefs` | 4 |
 | **FR-14** | 数值文案跟随配置 | `ConfigActivity` · `Prefs` | 4 |
 | **FR-15** | START / STOP 动作拆分与各自顺序 | `Prefs` · `SettingsController` · `ConfigActivity` | 12 |
+| **FR-16** | 权限按钮按真实授权状态着色 | `ConfigActivity` | 6 |
+| **FR-17** | WiFi 磁贴副标题显示当前网络名（SSID） | `WifiName` · `WifiTileService` · `ConfigActivity` | 6 |
 | **NFR-01** | 无目标不扫描 | `ForegroundWatcherService` | 2 |
 | **NFR-02** | 息屏 / 锁屏零唤醒 | `ForegroundWatcherService` · `ScreenGate` | 3 |
 | **NFR-03** | 交互 IPC 预算 ≤2 次/点击 | `WifiTileService` | 3 |
@@ -58,8 +60,8 @@
 
 | 位置 | 代码 | 作用 |
 |---|---|---|
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:650` | `private void showPackagePicker() {` | 唯一目标选择入口（v70.31 移除手动输入框） |
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:790` | `.putString(Prefs.KEY_TARGETS, s).apply();` | SAVE SELECTION 写盘 |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:724` | `private void showPackagePicker() {` | 唯一目标选择入口（v70.31 移除手动输入框） |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:864` | `.putString(Prefs.KEY_TARGETS, s).apply();` | SAVE SELECTION 写盘 |
 | `app/src/main/java/com/example/apptrigger/Prefs.java:77` | `public static String targets(Context c) {` | 读目标列表（带静态缓存 + 变更监听） |
 | `app/src/main/java/com/example/apptrigger/ForegroundWatcherService.java:138` | `private static boolean wanted(Context c) {` | enabled && targets 非空 才调度 |
 | `app/src/main/java/com/example/apptrigger/ForegroundTracker.java:144` | `public static synchronized void onForegroundPackage(Context c, String pkg) {` | 进入/退出状态机入口 |
@@ -141,9 +143,9 @@
 
 | 位置 | 代码 | 作用 |
 |---|---|---|
-| `app/src/main/java/com/example/apptrigger/WifiTileService.java:172` | `@Override public void onClick() {` | 磁贴点击入口 |
-| `app/src/main/java/com/example/apptrigger/WifiTileService.java:276` | `public static int toggle(Context c) {` | 按模式分发（direct / panel） |
-| `app/src/main/java/com/example/apptrigger/WifiTileService.java:334` | `public static boolean isOn(Context c) {` | 真实状态读取 |
+| `app/src/main/java/com/example/apptrigger/WifiTileService.java:176` | `@Override public void onClick() {` | 磁贴点击入口 |
+| `app/src/main/java/com/example/apptrigger/WifiTileService.java:280` | `public static int toggle(Context c) {` | 按模式分发（direct / panel） |
+| `app/src/main/java/com/example/apptrigger/WifiTileService.java:338` | `public static boolean isOn(Context c) {` | 真实状态读取 |
 | `app/src/main/java/com/example/apptrigger/WifiTileService.java:117` | `@Override public void onStartListening() {` | 面板展开时补绘（条件触发） |
 
 **验收**：单击后 `adb shell cmd wifi status` 的 `current=` 翻转，`content-desc` 同步变化。
@@ -169,12 +171,12 @@
 
 | 位置 | 代码 | 作用 |
 |---|---|---|
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:421` | `if (Build.VERSION.SDK_INT >= 37) {` | A17+ 不渲染勾选框（L-07） |
-| `app/src/main/java/com/example/apptrigger/WifiTileService.java:350` | `public static boolean inQs(Context c) {` | 真实列表状态（勾选框唯一数据源） |
-| `app/src/main/java/com/example/apptrigger/WifiTileService.java:366` | `public static boolean addTile(Context c) {` | ON 分支 |
-| `app/src/main/java/com/example/apptrigger/WifiTileService.java:427` | `public static boolean removeTile(Context c) {` | OFF 分支 |
-| `app/src/main/java/com/example/apptrigger/WifiTileService.java:478` | `private static boolean settledPresent(Context c, long ms) {` | 回滚后的二次校验 |
-| `app/src/main/java/com/example/apptrigger/WifiTileService.java:487` | `private static boolean settledGone(Context c, long ms) {` | 移除后的二次校验 |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:431` | `if (Build.VERSION.SDK_INT >= 37) {` | A17+ 不渲染勾选框（L-07） |
+| `app/src/main/java/com/example/apptrigger/WifiTileService.java:354` | `public static boolean inQs(Context c) {` | 真实列表状态（勾选框唯一数据源） |
+| `app/src/main/java/com/example/apptrigger/WifiTileService.java:370` | `public static boolean addTile(Context c) {` | ON 分支 |
+| `app/src/main/java/com/example/apptrigger/WifiTileService.java:431` | `public static boolean removeTile(Context c) {` | OFF 分支 |
+| `app/src/main/java/com/example/apptrigger/WifiTileService.java:482` | `private static boolean settledPresent(Context c, long ms) {` | 回滚后的二次校验 |
+| `app/src/main/java/com/example/apptrigger/WifiTileService.java:491` | `private static boolean settledGone(Context c, long ms) {` | 移除后的二次校验 |
 
 **验收**：`adb shell settings get secure sysui_qs_tiles` 前后对比 + `adb shell dumpsys package com.example.apptrigger | grep -A2 enabledComponents` 必须仍含 WifiTileService。
 
@@ -184,8 +186,8 @@
 
 | 位置 | 代码 | 作用 |
 |---|---|---|
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:822` | `private void showAdbHint() {` | adb 授权命令提示 |
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:835` | `private void refreshStatus() {` | 三项授权状态刷新（同时服务 FR-13） |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:896` | `private void showAdbHint() {` | adb 授权命令提示 |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:909` | `private void refreshStatus() {` | 三项授权状态刷新（同时服务 FR-13） |
 
 **验收**：未授权项有明确状态 + 跳转；授权返回后状态自动刷新。
 
@@ -195,8 +197,8 @@
 
 | 位置 | 代码 | 作用 |
 |---|---|---|
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:297` | `addButton(root, "Apply START state (as configured in section 2)").setOnClickListener(new View.OnClickListener(` | 手动执行 START 相位 |
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:301` | `@Override public void onClick(View v) { SettingsController.applyNormalState(ConfigActivity.this); refreshStatu` | 手动恢复基线 |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:307` | `addButton(root, "Apply START state (as configured in section 2)").setOnClickListener(new View.OnClickListener(` | 手动执行 START 相位 |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:311` | `@Override public void onClick(View v) { SettingsController.applyNormalState(ConfigActivity.this); refreshStatu` | 手动恢复基线 |
 
 **验收**：点击后 `settings get secure` 立即变化，再点恢复。
 
@@ -218,7 +220,7 @@
 
 | 位置 | 代码 | 作用 |
 |---|---|---|
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:835` | `private void refreshStatus() {` | 诊断区刷新 |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:909` | `private void refreshStatus() {` | 诊断区刷新 |
 | `app/src/main/java/com/example/apptrigger/WifiMode.java:132` | `public static String source(Context c) { return sp(c).getString(KEY_SRC, "none"); }` | 能力来源（direct/panel/observed ON/OFF） |
 | `app/src/main/java/com/example/apptrigger/SettingsController.java:223` | `public static String status(Context c) {` | 最近一次写入结果 |
 | `app/src/main/java/com/example/apptrigger/Prefs.java:34` | `public static final String KEY_LAST_ERROR = "last_error";` | 最近错误落盘 |
@@ -231,9 +233,9 @@
 
 | 位置 | 代码 | 作用 |
 |---|---|---|
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:892` | `private String idleStopLabel() {` | 复选框文案（动态秒数） |
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:897` | `private String powerNoteText() {` | 电池说明段（动态秒数） |
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:904` | `private void refreshIdleTexts() {` | 保存后同屏刷新 |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:966` | `private String idleStopLabel() {` | 复选框文案（动态秒数） |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:971` | `private String powerNoteText() {` | 电池说明段（动态秒数） |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:978` | `private void refreshIdleTexts() {` | 保存后同屏刷新 |
 | `app/src/main/java/com/example/apptrigger/Prefs.java:99` | `public static int idleTimeoutSec(Context c) {` | 唯一数值来源 |
 
 **验收**：改成 45 s → 两处文案都显示 45 s；重进页面仍 45 s。
@@ -254,10 +256,40 @@
 | `app/src/main/java/com/example/apptrigger/SettingsController.java:157` | `public static void applyNormalState(Context c) {` | STOP：按开关 + 顺序写 |
 | `app/src/main/java/com/example/apptrigger/SettingsController.java:199` | `private static boolean writeNight(Context c, int night) {` | 深色写入原语（含 setUiMode） |
 | `app/src/main/java/com/example/apptrigger/SettingsController.java:207` | `private static boolean writeInvert(Context c, int on) {` | 反色写入原语 |
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:977` | `private void refreshPlan() {` | 实时 Effective plan 预览 |
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:951` | `private void showOrderPicker(final boolean isStart) {` | 顺序选择对话框（按相位） |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:1051` | `private void refreshPlan() {` | 实时 Effective plan 预览 |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:1025` | `private void showOrderPicker(final boolean isStart) {` | 顺序选择对话框（按相位） |
 
 **验收**：1265/A16 四组：全开+`invert_first` 日志 `write invert=1` 先于 `write night=1`；关 `start_dark` 后 `night` 不变；关 `stop_invert` 后 `invert` 不变；两个都关日志 `both actions disabled — nothing written`。
+
+### FR-16 权限按钮按真实授权状态着色
+
+**设计**：配置页 §3 的 A/B/C/D 四项在 `onResume` 时按真实授权状态重绘：满足条件 → 蓝色加粗 `0xFF1E88E5`，否则恢复主题默认色。判定源必须分类型：WRITE_SECURE_SETTINGS 用 `checkSelfPermission`、Usage access 用 AppOps `android:get_usage_stats`（对该权限 `checkSelfPermission` 会失真）、a11y 用"已绑定 或（列表含本应用 + 总开关=1）"、Location 用"已授权 且 系统定位开关=ON"。
+
+| 位置 | 代码 | 作用 |
+|---|---|---|
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:558` | `private void refreshPermColors() {` | 四项统一重绘入口（onResume） |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:629` | `private void setGranted(Button b, boolean granted) {` | 蓝色加粗 / 恢复默认 |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:640` | `private boolean hasSecureSettings() {` | A：checkSelfPermission |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:650` | `private boolean hasUsageAccess() {` | B：AppOps get_usage_stats |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:680` | `private boolean a11yMissing() {` | C：绑定或列表+总开关 |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:590` | `private boolean locationSwitchOn() {` | D：系统定位开关 |
+
+**验收**：a11y 关闭时截图 A/B/D 蓝、C 默认色；打开 a11y 后 C 变蓝；关系统定位后 D 回到中间态文案。
+
+### FR-17 WiFi 磁贴副标题显示当前网络名（SSID）
+
+**设计**：磁贴 ACTIVE 且 `SupplicantState == COMPLETED` 时 `setSubtitle(ssid)`；取不到真名就不显示（`setSubtitle(null)`），绝不画 `<unknown ssid>`。两级探测（getConnectionInfo / NetworkCapabilities#getTransportInfo）后统一清理返回串；去重键 = (开关状态, SSID)，并同时监听 WIFI_STATE_CHANGED 与 NETWORK_STATE_CHANGED。平台门槛：需 ACCESS_FINE_LOCATION 已授权 **且** 系统定位开关为 ON，缺一即脱敏。
+
+| 位置 | 代码 | 作用 |
+|---|---|---|
+| `app/src/main/java/com/example/apptrigger/WifiName.java:48` | `static String connectedSsid(Context c) {` | 两级探测入口 |
+| `app/src/main/java/com/example/apptrigger/WifiName.java:107` | `private static String clean(String raw) {` | 去引号 + 拒占位串 |
+| `app/src/main/java/com/example/apptrigger/WifiTileService.java:579` | `try { t.setSubtitle(ssid); } catch (Throwable x) { Log.w(TAG, "setSubtitle: " + x); }` | 画副标题（唯一写入点） |
+| `app/src/main/java/com/example/apptrigger/WifiTileService.java:151` | `f.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);` | 连上/断开也重画 |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:601` | `private void askLocationPermission() {` | D 项引导授权/开关 |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:590` | `private boolean locationSwitchOn() {` | 门槛之二 |
+
+**验收**：1265 连接 RX-yanfabu(us) → `ssid="RX-yanfabu(us)"`；svc wifi disable → INACTIVE/none；enable 后先 ACTIVE/none 再 1.4 s 出现名字；关系统定位 → 无副标题。
 
 ## 3. 非功能需求（NFR）
 
@@ -290,9 +322,9 @@
 
 | 位置 | 代码 | 作用 |
 |---|---|---|
-| `app/src/main/java/com/example/apptrigger/WifiTileService.java:521` | `private void refresh() {` | 去重后的唯一重绘出口 |
-| `app/src/main/java/com/example/apptrigger/WifiTileService.java:510` | `private long lastPaintAt, lastPaintLog;` | 去重时间戳 |
-| `app/src/main/java/com/example/apptrigger/WifiTileService.java:231` | `private void refreshSoon() {` | 短补偿窗口 |
+| `app/src/main/java/com/example/apptrigger/WifiTileService.java:527` | `private void refresh() {` | 去重后的唯一重绘出口 |
+| `app/src/main/java/com/example/apptrigger/WifiTileService.java:514` | `private long lastPaintAt, lastPaintLog;` | 去重时间戳 |
+| `app/src/main/java/com/example/apptrigger/WifiTileService.java:235` | `private void refreshSoon() {` | 短补偿窗口 |
 
 **验收**：`logcat -d --pid=<pid> | grep -c 'refresh tile=ok'` 除以点击次数，实测 1.0~2.5。
 
@@ -368,9 +400,9 @@ _无代码锚点_ —— 该条靠约束或测试方法学成立。
 
 | 位置 | 代码 | 作用 |
 |---|---|---|
-| `app/src/main/java/com/example/apptrigger/WifiTileService.java:427` | `public static boolean removeTile(Context c) {` | 降级实现 |
-| `app/src/main/java/com/example/apptrigger/WifiTileService.java:487` | `private static boolean settledGone(Context c, long ms) {` | 复核是否真移除 |
-| `app/src/main/java/com/example/apptrigger/WifiTileService.java:350` | `public static boolean inQs(Context c) {` | 回弹依据 |
+| `app/src/main/java/com/example/apptrigger/WifiTileService.java:431` | `public static boolean removeTile(Context c) {` | 降级实现 |
+| `app/src/main/java/com/example/apptrigger/WifiTileService.java:491` | `private static boolean settledGone(Context c, long ms) {` | 复核是否真移除 |
+| `app/src/main/java/com/example/apptrigger/WifiTileService.java:354` | `public static boolean inQs(Context c) {` | 回弹依据 |
 
 **验收**：四机实测 `gone=false` 且 `sysui_qs_tiles` 逐字不变。
 
@@ -429,7 +461,7 @@ _无代码锚点_ —— 该条靠约束或测试方法学成立。
 
 | 位置 | 代码 | 作用 |
 |---|---|---|
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:421` | `if (Build.VERSION.SDK_INT >= 37) {` | 版本门禁 |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java:431` | `if (Build.VERSION.SDK_INT >= 37) {` | 版本门禁 |
 
 **验收**：A17 配置页第 7 节只有说明、无勾选框。
 
@@ -439,7 +471,7 @@ _无代码锚点_ —— 该条靠约束或测试方法学成立。
 |---|---|
 | `app/src/main/java/com/example/apptrigger/AutoClicker.java` | FR-04, L-06, NFR-09 |
 | `app/src/main/java/com/example/apptrigger/BootReceiver.java` | FR-12 |
-| `app/src/main/java/com/example/apptrigger/ConfigActivity.java` | FR-01, FR-09, FR-10, FR-11, FR-13, FR-14, FR-15, L-07 |
+| `app/src/main/java/com/example/apptrigger/ConfigActivity.java` | FR-01, FR-09, FR-10, FR-11, FR-13, FR-14, FR-15, FR-16, FR-17, L-07 |
 | `app/src/main/java/com/example/apptrigger/ForegroundTracker.java` | FR-01, FR-02, FR-03 |
 | `app/src/main/java/com/example/apptrigger/ForegroundWatcherService.java` | FR-01, FR-02, FR-12, NFR-01, NFR-02, NFR-06, NFR-08 |
 | `app/src/main/java/com/example/apptrigger/Prefs.java` | FR-01, FR-03, FR-13, FR-14, FR-15, NFR-04 |
@@ -448,8 +480,9 @@ _无代码锚点_ —— 该条靠约束或测试方法学成立。
 | `app/src/main/java/com/example/apptrigger/SmartDark.java` | FR-05, FR-06, FR-12 |
 | `app/src/main/java/com/example/apptrigger/TriggerAccessibilityService.java` | FR-02, NFR-09 |
 | `app/src/main/java/com/example/apptrigger/WifiMode.java` | FR-08, FR-13, L-02, NFR-07 |
+| `app/src/main/java/com/example/apptrigger/WifiName.java` | FR-17 |
 | `app/src/main/java/com/example/apptrigger/WifiOneTap.java` | FR-08 |
-| `app/src/main/java/com/example/apptrigger/WifiTileService.java` | FR-07, FR-09, L-01, NFR-03, NFR-07 |
+| `app/src/main/java/com/example/apptrigger/WifiTileService.java` | FR-07, FR-09, FR-17, L-01, NFR-03, NFR-07 |
 | `app/src/main/java/com/example/apptrigger/WifiViaInternet.java` | FR-08, L-02 |
 | `build_apptrigger.sh` | L-03 |
 
@@ -479,11 +512,11 @@ _无代码锚点_ —— 该条靠约束或测试方法学成立。
 
 ## 7. 覆盖自检
 
-- FR 条目：**15**（FR-01 ~ FR-15），全部有 ≥1 代码锚点：✅
+- FR 条目：**17**（FR-01 ~ FR-17），全部有 ≥1 代码锚点：✅
 - NFR：9 条；其中 1 条无代码锚点（约束类，验收为 grep/测量）。
 - L：7 条；其中 2 条无代码锚点（测试方法学）。
-- 锚点总数：**101**，全部指向真实存在且可正则命中的行。
-- 内容指纹：`cc272f435ad3`（CI 以 `--check` + 重生成比对作为门禁）。
+- 锚点总数：**113**，全部指向真实存在且可正则命中的行。
+- 内容指纹：`c962ae4eb97f`（CI 以 `--check` + 重生成比对作为门禁）。
 
 ## 8. 维护规则
 

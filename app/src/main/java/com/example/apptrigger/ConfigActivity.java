@@ -60,8 +60,10 @@ public class ConfigActivity extends Activity {
     /** v70.37: red banner shown when the accessibility service is not bound. */
     private TextView a11yWarn;
     /** v70.38: the three permission buttons, painted green once granted. */
-    private Button permSecure, permUsage, permA11y;
+    private Button permSecure, permUsage, permA11y, permLoc;
     private int permColorDefault;
+    /** v70.40: request code for the optional location grant (WiFi name in the tile). */
+    private static final int REQ_LOCATION = 1;
     private CheckBox idleStopBox;
     private CheckBox autoInstallBox;
     private CheckBox smartDarkBox;
@@ -290,6 +292,14 @@ public class ConfigActivity extends Activity {
                 try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
                 catch (Throwable t) { toast("no accessibility screen"); }
             }
+        });
+        // v70.40: optional 4th item. The QS WiFi tile shows the joined network's
+        // name, and Android 10+ only hands an app the SSID when it holds a
+        // location permission AND the system location switch is on. Without both
+        // the tile simply has no subtitle — nothing else depends on this.
+        permLoc = addButton(root, "D. Location — show the WiFi name in the tile (optional)");
+        permLoc.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { askLocationPermission(); }
         });
         permColorDefault = permSecure.getCurrentTextColor();
 
@@ -550,6 +560,70 @@ public class ConfigActivity extends Activity {
         setGranted(permSecure, hasSecureSettings());
         setGranted(permUsage, hasUsageAccess());
         setGranted(permA11y, !a11yMissing());
+        // v70.40: D is blue only when it will actually work, i.e. permission
+        // granted AND the system location switch on — the SSID is redacted when
+        // either is missing (measured on HYMA_A10/A16), so a permission-only
+        // "blue" would be a lie.
+        if (permLoc != null) {
+            boolean granted = hasLocationPermission();
+            boolean on = locationSwitchOn();
+            setGranted(permLoc, granted && on);
+            permLoc.setText(!granted
+                    ? "D. Location — show the WiFi name in the tile (optional)"
+                    : (on ? "D. Location — WiFi name in the tile: ready"
+                          : "D. Location — permission ok, system location is OFF"));
+        }
+    }
+
+    /** v70.40: ACCESS_FINE_LOCATION is what unlocks the SSID (see WifiName). */
+    private boolean hasLocationPermission() {
+        try {
+            return checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** v70.40: an app with the permission still sees "&lt;unknown ssid&gt;" when the
+     *  system location switch is off — so the switch is part of the requirement. */
+    private boolean locationSwitchOn() {
+        try {
+            android.location.LocationManager lm =
+                    (android.location.LocationManager) getSystemService(LOCATION_SERVICE);
+            return lm != null && lm.isLocationEnabled();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** Tap on D: ask for the permission, then for the switch, then say it is ready. */
+    private void askLocationPermission() {
+        if (!hasLocationPermission()) {
+            try {
+                requestPermissions(new String[] {
+                        android.Manifest.permission.ACCESS_FINE_LOCATION,
+                        android.Manifest.permission.ACCESS_COARSE_LOCATION }, REQ_LOCATION);
+                toast("grant location so the WiFi tile can read the network name");
+            } catch (Throwable t) {
+                toast("no permission dialog on this ROM: " + t);
+            }
+            return;
+        }
+        if (!locationSwitchOn()) {
+            try { startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)); }
+            catch (Throwable t) { toast("no location settings screen"); }
+            return;
+        }
+        toast("ready — the WiFi tile shows the connected network name");
+    }
+
+    @Override public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(req, perms, res);
+        if (req == REQ_LOCATION) {
+            refreshPermColors();
+            refreshStatus();
+        }
     }
 
     private void setGranted(Button b, boolean granted) {

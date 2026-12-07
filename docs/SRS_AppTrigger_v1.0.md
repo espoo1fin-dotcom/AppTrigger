@@ -3,7 +3,7 @@
 | 项 | 值 |
 |---|---|
 | 文档编号 | SRS-APPTRIGGER-001 |
-| 版本 | **v1.1**（对应软件 v70.39-permblue / versionCode 109） |
+| 版本 | **v1.2**（对应软件 v70.40-wifissid / versionCode 110） |
 | 文档版本策略 | **v1.1 起，后续所有需求均并入本版**，直到用户明确要求升 v1.2 或更高 |
 | 日期 | 2026-12-01 |
 | 适用包名 | `com.example.apptrigger` |
@@ -183,6 +183,27 @@
 - **兼容**：`stop_order` 未写入过时回落到旧键 `recover_order`，保留老安装已选过的顺序。
 - **验收**：1265（A16）实测四组 —— ① 全开 + `start_order=invert_first`：日志顺序 `write invert=1` → `write night=1`，`night=1/invert=1`；② 关 `start_dark`：`night` 保持 2 不动、`invert=1`；③ 关 `stop_invert`：`invert` 保持 1 不动、`night` 由 1 变 2；④ 两个都关：日志 `both actions disabled — nothing written`，两个值均不变。真实前后台切换（目标临时设为 `com.android.settings`）同样按配置执行：进入 `night=1/invert=1`，回桌面 `night=2/invert=0`。
 
+### FR-16 权限按钮按真实授权状态着色
+
+- **来源**：「could app check permissions' granted already? if yes, pls change the related permission button to green color.」（后改为蓝色）
+- **描述**：配置页 §3 的 A/B/C/D 四个权限按钮在 `onResume` 时按**真实授权状态**重新着色：已具备条件 → 蓝色加粗 `0xFF1E88E5`，否则保持主题默认色。
+- **判定来源必须区分**（实测踩过的坑）：
+  - A `WRITE_SECURE_SETTINGS` → `checkSelfPermission()`（`pm grant` 过的普通应用这里如实返回）；
+  - B Usage access → **AppOps** `android:get_usage_stats`（`checkSelfPermission(PACKAGE_USAGE_STATS)` 会骗人说已授权）；
+  - C Accessibility → 服务已绑定 **或**（`enabled_accessibility_services` 含本应用 + 总开关 = 1）；
+  - D Location → `checkSelfPermission(ACCESS_FINE_LOCATION)` **且** 系统定位开关为 ON（见 FR-17）。
+- **验收**：a11y 关闭时截图 A/B 蓝、C 默认色、D 蓝；打开 a11y 后 C 变蓝（同一段 `setGranted()`）。
+
+### FR-17 WiFi 磁贴副标题显示当前网络名（SSID）
+
+- **来源**：「for our wifi tile in QS, after wifi connected, it shall show the wifi name in sub text.」
+- **描述**：WiFi 磁贴处于 `STATE_ACTIVE` 且**已真正连上**（`SupplicantState == COMPLETED`）时，`Tile#setSubtitle()` 显示该网络名；`Tile#setLabel()` 仍固定为 `WiFi`。
+- **取数**：`WifiName.connectedSsid()` 两级探测 —— ① `WifiManager#getConnectionInfo()`；② `ConnectivityManager` → `NetworkCapabilities#getTransportInfo()`（部分 ROM 只认其中一条）。返回值需去引号、拒绝 `<unknown ssid>` 与 `0x…` 十六进制残留。
+- **降级（强约束）**：拿不到真名就**不显示副标题**（`setSubtitle(null)`），绝不显示 `<unknown ssid>` 之类的占位串；磁贴开关功能不受影响。
+- **前提（Android 10+ 平台限制）**：必须同时满足 ① 已授权 `ACCESS_FINE_LOCATION`、② 系统定位开关为 ON。缺一即脱敏 —— 实测 1265：只给 `ACCESS_WIFI_STATE + ACCESS_NETWORK_STATE` 时两条探测都拿不到名字；授权后关掉系统定位开关，名字又消失。配置页 D 项负责引导这两步。
+- **刷新时机**：注册 `WIFI_STATE_CHANGED_ACTION` **与** `NETWORK_STATE_CHANGED_ACTION`（收音机开 ≠ 已连接），外加每次展开 QS 的 `onStartListening()`；去重键从「开关状态」扩展为「开关状态 + SSID」，同名重复不产生多余 `updateTile()` IPC。
+- **验收**：1265（A16，连接 `RX-yanfabu(us)`）实测 —— 连接时 `ssid="RX-yanfabu(us)"`；`svc wifi disable` 后 `state=INACTIVE ssid=none`；`svc wifi enable` 后先 `state=ACTIVE ssid=none`（正在连），1.4 s 后 `ssid="RX-yanfabu(us)"`。
+
 ## 4. 非功能需求（NFR）
 
 ### NFR-01 轻量：无目标不扫描（强约束）
@@ -302,3 +323,4 @@
 | v70.36-recents | 106 | NFR-01（响应延迟） | 从最近任务（recents）/ 桌面返回目标应用时，START 动作的响应时间从 **3187 ms 降到约 500 ms**，与"启动 / 退出 / 进入最近任务"（421–873 ms）持平：轮询观测到概览面（launcher/SystemUI）真的持有焦点后，若焦点回到目标窗口即视为真实返回，直接执行 START，不再等 UsageStats 佐证；同时消除"已处于目标状态仍反复执行 400 ms 佐证循环"的空转 |
 | v70.37-a11ywarn | 107 | NFR-05（可诊断性） | 无障碍服务未绑定（APK 每次升级都会被系统停用）时不再静默降级：配置页显示告警横幅、日志打 `accessibility service NOT bound`；usage-only 路径改用 `ACTIVITY_RESUMED` 事件判定（只认目标 app 的 fresh resume，且 EXIT 需 BG 证据） |
 | v70.39-permblue | 109 | FR-16 | 三个权限按钮按真实授权状态着色：已授权 → **蓝色加粗**。A 用 `checkSelfPermission(WRITE_SECURE_SETTINGS)`、B 用 AppOps `android:get_usage_stats`、C 用 a11y 绑定或（列表含本应用 + 总开关为 1）；`onResume` 即刷新，从系统设置返回后立刻可见 |
+| v70.40-wifissid | 110 | FR-17 / FR-16（补 D 项） | WiFi 磁贴副标题显示已连接网络名：`WifiName` 两级探测 + 去引号/拒占位串；无定位授权或系统定位关闭时**不显示**（平台脱敏，实测确认）；新增 `ACCESS_NETWORK_STATE`（普通权限）与可选 `ACCESS_FINE_LOCATION/COARSE`；配置页新增 `D. Location` 项引导授权与开关，`onResume` 与 B/C 同规则着色 |

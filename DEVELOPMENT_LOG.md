@@ -969,3 +969,41 @@ a11y **关闭**（降级路径）：`ACTIVITY_RESUMED` 事件在这台 ROM 上�
 
 产物：`AppTrigger-v70.39-permblue-rel.apk`（release，`CN=AppTrigger`，
 md5 `a7dbe144da8988c9e5d32d5da37f732d`，已投 `Z:/tmp/`）。
+
+## v70.40-wifissid (110) — WiFi 磁贴副标题显示当前网络名
+
+用户需求：「for our wifi tile in QS, after wifi connected, it shall show the wifi name in sub text.」
+
+### 实现
+
+| 位置 | 改动 |
+|---|---|
+| `WifiName.java`（新，81 行） | `connectedSsid()` 两级探测：① `WifiManager#getConnectionInfo()`；② `ConnectivityManager` → `NetworkCapabilities#getTransportInfo()`。返回串统一去引号、拒 `<unknown ssid>` / `0x…`；结果按 (source, ssid) 去重后打一行日志 |
+| `WifiTileService.refresh()` | `on` 为真时取 SSID → `setSubtitle()`（API 29+，加 try/catch）；去重键从 `on` 扩展为 `(on, ssid)` |
+| `WifiTileService.registerWifiRx()` | `IntentFilter` 兼听 `NETWORK_STATE_CHANGED_ACTION`（收音机开 ≠ 已连接） |
+| `AndroidManifest.xml` | `+ACCESS_NETWORK_STATE`（normal）；`+ACCESS_FINE_LOCATION/COARSE_LOCATION`（运行时，可选） |
+| `ConfigActivity` §3 | 新增 `D. Location — show the WiFi name in the tile`：未授权 → `requestPermissions`；已授权但系统定位关 → 跳定位设置；两者都满足才变蓝（沿用 v70.39 的蓝色规则） |
+
+### 平台门槛（实测确定，不是猜的）
+
+```
+只 ACCESS_WIFI_STATE + ACCESS_NETWORK_STATE   -> probe1 脱敏 "<unknown ssid>"、probe2 SecurityException
++ ACCESS_NETWORK_STATE（已 granted）           -> 两条探测都脱敏  -> 无副标题
++ ACCESS_FINE_LOCATION 且系统定位 ON           -> ssid: "RX-yanfabu(us)" via getConnectionInfo  ✅
+同权限但系统定位 OFF                            -> ssid: unavailable (fine-location=true)      ❌
+```
+
+### 实测（HH2601AF1265U00091 / HYMA_A10 / A16，连接 `RX-yanfabu(us)`）
+
+| 场景 | 日志 | 界面 |
+|---|---|---|
+| 连接中 | `refresh tile=ok state=ACTIVE ssid="RX-yanfabu(us)"` | 副标题 `RX-yanfabu(us)` ✅ |
+| `svc wifi disable` | `state=INACTIVE ssid=none` | 副标题消失 ✅ |
+| `svc wifi enable`（正在连） | `state=ACTIVE ssid=none` | 无副标题（不假报）✅ |
+| 重连成功（约 1.4 s） | `ssid: "RX-yanfabu(us)" via getConnectionInfo` | 副标题回来 ✅ |
+| 关系统定位后展开 QS | `ssid: unavailable (fine-location=true)` | 无副标题 ✅ |
+
+权限区四按钮（A/B/C/D）在全部满足时均为蓝色加粗，D 文案 `D. Location — WiFi name in the tile: ready`。
+
+产物：`AppTrigger-v70.40-wifissid-rel.apk`（release，`CN=AppTrigger`，无 `application-debuggable`，
+`apksigner verify` OK，md5 `9713bf3aa72fad06d401614bd7266447`，已投 `Z:/tmp/`）。

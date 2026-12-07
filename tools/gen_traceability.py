@@ -177,6 +177,35 @@ ITEMS = [
          verify="1265/A16 四组：全开+`invert_first` 日志 `write invert=1` 先于 `write night=1`；关 `start_dark` 后 "
                 "`night` 不变；关 `stop_invert` 后 `invert` 不变；两个都关日志 `both actions disabled — nothing written`。"),
 
+    dict(id="FR-16", title="权限按钮按真实授权状态着色", layer="fr",
+         design="配置页 §3 的 A/B/C/D 四项在 `onResume` 时按真实授权状态重绘：满足条件 → 蓝色加粗 "
+                "`0xFF1E88E5`，否则恢复主题默认色。判定源必须分类型：WRITE_SECURE_SETTINGS 用 "
+                "`checkSelfPermission`、Usage access 用 AppOps `android:get_usage_stats`（对该权限 "
+                "`checkSelfPermission` 会失真）、a11y 用\"已绑定 或（列表含本应用 + 总开关=1）\"、"
+                "Location 用\"已授权 且 系统定位开关=ON\"。",
+         anchors=[(j("ConfigActivity.java"), r"private void refreshPermColors", "四项统一重绘入口（onResume）"),
+                  (j("ConfigActivity.java"), r"private void setGranted", "蓝色加粗 / 恢复默认"),
+                  (j("ConfigActivity.java"), r"private boolean hasSecureSettings", "A：checkSelfPermission"),
+                  (j("ConfigActivity.java"), r"private boolean hasUsageAccess", "B：AppOps get_usage_stats"),
+                  (j("ConfigActivity.java"), r"private boolean a11yMissing", "C：绑定或列表+总开关"),
+                  (j("ConfigActivity.java"), r"private boolean locationSwitchOn", "D：系统定位开关")],
+         verify="a11y 关闭时截图 A/B/D 蓝、C 默认色；打开 a11y 后 C 变蓝；关系统定位后 D 回到中间态文案。"),
+
+    dict(id="FR-17", title="WiFi 磁贴副标题显示当前网络名（SSID）", layer="fr",
+         design="磁贴 ACTIVE 且 `SupplicantState == COMPLETED` 时 `setSubtitle(ssid)`；取不到真名就不显示"
+                "（`setSubtitle(null)`），绝不画 `<unknown ssid>`。两级探测（getConnectionInfo / "
+                "NetworkCapabilities#getTransportInfo）后统一清理返回串；去重键 = (开关状态, SSID)，"
+                "并同时监听 WIFI_STATE_CHANGED 与 NETWORK_STATE_CHANGED。平台门槛：需 "
+                "ACCESS_FINE_LOCATION 已授权 **且** 系统定位开关为 ON，缺一即脱敏。",
+         anchors=[(j("WifiName.java"), r"static String connectedSsid", "两级探测入口"),
+                  (j("WifiName.java"), r"private static String clean\(String raw\)", "去引号 + 拒占位串"),
+                  (j("WifiTileService.java"), r"t\.setSubtitle\(ssid\)", "画副标题（唯一写入点）"),
+                  (j("WifiTileService.java"), r"NETWORK_STATE_CHANGED_ACTION", "连上/断开也重画"),
+                  (j("ConfigActivity.java"), r"private void askLocationPermission", "D 项引导授权/开关"),
+                  (j("ConfigActivity.java"), r"private boolean locationSwitchOn", "门槛之二")],
+         verify="1265 连接 RX-yanfabu(us) → `ssid=\"RX-yanfabu(us)\"`；svc wifi disable → INACTIVE/none；"
+                "enable 后先 ACTIVE/none 再 1.4 s 出现名字；关系统定位 → 无副标题。"),
+
     dict(id="NFR-01", title="无目标不扫描", layer="nfr",
          design="`wanted()` 不成立时 `POLL_PARKED_MS=0`（不排定时器），仅保留 300 s 配置兜底。",
          anchors=[(j("ForegroundWatcherService.java"), r"private static boolean wanted\(", "总闸"),
