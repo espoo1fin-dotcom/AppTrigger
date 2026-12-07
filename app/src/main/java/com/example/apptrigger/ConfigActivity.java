@@ -57,6 +57,11 @@ public class ConfigActivity extends Activity {
     private CheckBox startDarkBox, startInvertBox, stopDarkBox, stopInvertBox;
     private Button startOrderBtn, stopOrderBtn;
     private TextView planView;
+    /** v70.37: red banner shown when the accessibility service is not bound. */
+    private TextView a11yWarn;
+    /** v70.38: the three permission buttons, painted green once granted. */
+    private Button permSecure, permUsage, permA11y;
+    private int permColorDefault;
     private CheckBox idleStopBox;
     private CheckBox autoInstallBox;
     private CheckBox smartDarkBox;
@@ -104,8 +109,25 @@ public class ConfigActivity extends Activity {
                     ForegroundWatcherService.stop(ConfigActivity.this);
                     toast("monitoring stopped");
                 }
+                refreshA11yWarn();
             }
         });
+
+        // v70.37: Android disables an app's accessibility service on EVERY package
+        // update (measured on Skyline: after installing 106 the list went to null).
+        // Detection then silently degrades to UsageStats, which is late and out of
+        // order on HMD — the app just looked "broken" with no explanation. Say it.
+        a11yWarn = new TextView(this);
+        a11yWarn.setTextSize(12);
+        a11yWarn.setPadding(0, dp(4), 0, dp(8));
+        a11yWarn.setVisibility(View.GONE);
+        a11yWarn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
+                catch (Throwable t) { toast("cannot open accessibility settings"); }
+            }
+        });
+        root.addView(a11yWarn, lp());
 
         addTitle(root, "1. Target app package(s) — pick from the installed list");
         Button pickBtn = addButton(root, "Pick installed app(s)…  (A→Z list with icons)");
@@ -251,24 +273,25 @@ public class ConfigActivity extends Activity {
         root.addView(powerNote, lp());
 
         addTitle(root, "3. Permissions (grant in order)");
-        addButton(root, "A. Grant WRITE_SECURE_SETTINGS (adb, no root)").setOnClickListener(
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) { showAdbHint(); }
-                });
-        addButton(root, "B. Open Usage access (fallback detector)").setOnClickListener(
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        try { startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)); }
-                        catch (Throwable t) { toast("no usage-access screen on this ROM"); }
-                    }
-                });
-        addButton(root, "C. Open Accessibility (primary detector)").setOnClickListener(
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
-                        catch (Throwable t) { toast("no accessibility screen"); }
-                    }
-                });
+        permSecure = addButton(root, "A. Grant WRITE_SECURE_SETTINGS (adb, no root)");
+        permSecure.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showAdbHint(); }
+        });
+        permUsage = addButton(root, "B. Open Usage access (fallback detector)");
+        permUsage.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try { startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)); }
+                catch (Throwable t) { toast("no usage-access screen on this ROM"); }
+            }
+        });
+        permA11y = addButton(root, "C. Open Accessibility (primary detector)");
+        permA11y.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
+                catch (Throwable t) { toast("no accessibility screen"); }
+            }
+        });
+        permColorDefault = permSecure.getCurrentTextColor();
 
         addTitle(root, "4. Manual test (no app needed)");
         addButton(root, "Apply START state (as configured in section 2)").setOnClickListener(new View.OnClickListener() {
@@ -512,7 +535,86 @@ public class ConfigActivity extends Activity {
             watcherSwitch.setChecked(Prefs.enabled(this));
             syncingSwitch = false;
         }
+        refreshA11yWarn();
+        refreshPermColors();
         if (diagnosticsVisible) refreshStatus();
+    }
+
+    /**
+     * v70.38: paint each permission button green when that permission is already
+     * granted, so the section answers "what is left to do?" at a glance instead of
+     * making the user tap through three system screens to find out.
+     */
+    private void refreshPermColors() {
+        if (permSecure == null) return;
+        setGranted(permSecure, hasSecureSettings());
+        setGranted(permUsage, hasUsageAccess());
+        setGranted(permA11y, !a11yMissing());
+    }
+
+    private void setGranted(Button b, boolean granted) {
+        // v70.38: a granted permission is painted blue + bold. 0xFF1E88E5 is
+        // readable on both the light and the dark rendering of
+        // Theme.Material.Light (the Skyline renders this page dark).
+        b.setTextColor(granted ? 0xFF1E88E5 : permColorDefault);
+        b.setTypeface(null, granted ? android.graphics.Typeface.BOLD
+                : android.graphics.Typeface.NORMAL);
+    }
+
+    /** WRITE_SECURE_SETTINGS is signature|privileged; checkSelfPermission is honest
+     *  for a `pm grant`ed normal app (unlike PACKAGE_USAGE_STATS, see below). */
+    private boolean hasSecureSettings() {
+        try {
+            return checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS)
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** Usage access is an AppOps, not a runtime permission — ask the AppOps service. */
+    private boolean hasUsageAccess() {
+        try {
+            android.app.AppOpsManager ao =
+                    (android.app.AppOpsManager) getSystemService(APP_OPS_SERVICE);
+            if (ao == null) return false;
+            return ao.checkOpNoThrow("android:get_usage_stats",
+                    android.os.Process.myUid(), getPackageName())
+                    == android.app.AppOpsManager.MODE_ALLOWED;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /**
+     * v70.37: warn when the accessibility service is really gone. A service that is
+     * merely mid-reconnect still reports bound, so that case never nags the user.
+     */
+    private void refreshA11yWarn() {
+        if (a11yWarn == null) return;
+        boolean warn = Prefs.enabled(this) && a11yMissing();
+        a11yWarn.setVisibility(warn ? View.VISIBLE : View.GONE);
+        if (warn) {
+            a11yWarn.setText("⚠ Accessibility service is OFF — Android turns it off on "
+                    + "every app update. Detection is now running on usage stats only: "
+                    + "returning from recents can take seconds or be missed entirely.\n"
+                    + "Tap here to turn it back on.");
+        }
+    }
+
+    /** True only when the service is neither bound nor listed+enabled in settings. */
+    private boolean a11yMissing() {
+        if (ForegroundTracker.isAccessibilityBound()) return false;
+        try {
+            String list = Settings.Secure.getString(getContentResolver(),
+                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            String on = Settings.Secure.getString(getContentResolver(),
+                    Settings.Secure.ACCESSIBILITY_ENABLED);
+            boolean listed = list != null && list.contains(getPackageName());
+            return !(listed && "1".equals(on));
+        } catch (Throwable t) {
+            return false;   // unknown -> never nag on a guess
+        }
     }
 
     /** One row of the picker: package + display label (kept mutable for re-sorting). */

@@ -3,7 +3,7 @@
 | 项 | 值 |
 |---|---|
 | 文档编号 | SRS-APPTRIGGER-001 |
-| 版本 | **v1.1**（对应软件 v70.36-recents / versionCode 106） |
+| 版本 | **v1.1**（对应软件 v70.39-permblue / versionCode 109） |
 | 文档版本策略 | **v1.1 起，后续所有需求均并入本版**，直到用户明确要求升 v1.2 或更高 |
 | 日期 | 2026-12-01 |
 | 适用包名 | `com.example.apptrigger` |
@@ -300,3 +300,5 @@
 | v70.34-split | 104 | FR-15 | START/STOP 各拆两个独立动作（浅深色 / 反色）+ 各自顺序；OFF 的动作不写入；默认与 103 等价 |
 | v70.35-recover | 105 | FR-15（v1.1 修订）/ NFR-04 | 反色永不"恢复为 ON"：restore 模式下 `snap_invert=1` 一律按 0 写并打 `refused` 警告；`has_snap` 作为"状态未收回"持久标记，进程被杀 / 强停 / 重启后由 `reset()` 与 tick 看门狗自动收回反色（3 s 宽限，避免启动瞬间闪一下） |
 | v70.36-recents | 106 | NFR-01（响应延迟） | 从最近任务（recents）/ 桌面返回目标应用时，START 动作的响应时间从 **3187 ms 降到约 500 ms**，与"启动 / 退出 / 进入最近任务"（421–873 ms）持平：轮询观测到概览面（launcher/SystemUI）真的持有焦点后，若焦点回到目标窗口即视为真实返回，直接执行 START，不再等 UsageStats 佐证；同时消除"已处于目标状态仍反复执行 400 ms 佐证循环"的空转 |
+| v70.37-a11ywarn | 107 | NFR-05（可诊断性） | 无障碍服务未绑定（APK 每次升级都会被系统停用）时不再静默降级：配置页显示告警横幅、日志打 `accessibility service NOT bound`；usage-only 路径改用 `ACTIVITY_RESUMED` 事件判定（只认目标 app 的 fresh resume，且 EXIT 需 BG 证据） |
+| v70.39-permblue | 109 | FR-16 | 三个权限按钮按真实授权状态着色：已授权 → **蓝色加粗**。A 用 `checkSelfPermission(WRITE_SECURE_SETTINGS)`、B 用 AppOps `android:get_usage_stats`、C 用 a11y 绑定或（列表含本应用 + 总开关为 1）；`onResume` 即刷新，从系统设置返回后立刻可见 |

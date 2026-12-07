@@ -909,3 +909,63 @@ H  app → HOME（二次） EXIT 一次，无 re-ENTER
 
 产物：`AppTrigger-v70.36-recents.apk`（debug，DUT）/ `AppTrigger-v70.36-recents-rel.apk`
 （release，`CN=AppTrigger`，md5 `09a38c74b9d9bda83ec5d8a95e9c7f12`，已投 `Z:/tmp/`）。
+
+## v70.37-a11ywarn (107) / v70.39-permblue (109) — 升级后 a11y 被系统关掉 + 权限按钮着色
+
+### 用户报告
+
+1. `install Z:/tmp/AppTrigger-v70.36-recents-rel.apk on hmd skyline` 后 **"back from recents view to top still"**
+   不按预期工作。
+2. 新需求：App 应自己检查三个权限是否已授权，已授权的按钮显示成绿色（后改为**蓝色**）。
+
+### 根因（Skyline 实测）
+
+```
+enabled_accessibility_services = null
+accessibility_enabled          = 0
+```
+
+**Android 在每次 APK 升级后都会停用该应用的无障碍服务**（1265 上复现：`install -r` 后列表里
+AppTrigger 条目被移除，只剩 Mika）。没有 a11y 就只剩 `getLastTimeUsed` 一条腿，而它在
+"resume-only 返回" 时既晚又乱序：
+
+```
+C_return MARK → 第一次 ENTER  = 7698 ms
+1 s 后桶翻回 launcher3 → EXIT  → 反色又关掉
+```
+
+即"很久才生效、生效后又自己关掉"，用户看到的就是"不工作"。
+
+### 改动
+
+| # | 改动 | 说明 |
+|---|---|---|
+| 1 | `ConfigActivity` 告警横幅 `refreshA11yWarn()` | a11y 未绑定且设置里也没列出/总开关为 0 时，页面顶部显示"⚠ Accessibility service is OFF — Android turns it off on every app update…"，点击直达无障碍设置。只在**真丢**时出现，重连中不误报 |
+| 2 | `ForegroundWatcher` 一次性 `Log.w "accessibility service NOT bound"` | logcat 里能直接看出这次运行是降级模式 |
+| 3 | usage-only 路径改事件判定 `freshTargetResumePkg()` | 只认**目标 app** 的 fresh resume。第一版取"最新 resume"，实测被 launcher 打败：点最近任务卡片时 launcher 的 resume 常**晚于** app，于是判成"不是目标"→ 永不 ENTER |
+| 4 | `EXIT_HOLD_MAX=1` | 无窗口信息时，桶里的"别人在顶层"不足以判退出；但实测目标 BG 事件可能晚 12 s，等更久只让正常退出从 452 ms 变 3.5 s，故只多等 1 拍 |
+| 5 | `refreshPermColors()` + `setGranted()` | 三个权限按钮按真实状态着色：已授权 → **蓝色加粗 `0xFF1E88E5`**。A=`checkSelfPermission(WRITE_SECURE_SETTINGS)`；B=AppOps `android:get_usage_stats`；C=a11y 已绑定或（列表含本应用 + 总开关=1）。`onResume` 刷新，从系统设置返回立即生效 |
+
+### 实测（HH2601AF1265U00091 / HYMA_A10 / A16，target=com.android.settings）
+
+a11y **开启**（正常路径）：
+
+| 相位 | 耗时 | 日志 |
+|---|---|---|
+| A 启动 | 495 ms | `top -> ... STRONG` |
+| B → 最近任务 | 452 ms | `EXIT (overview/home surface: launcher3)` |
+| C 点回 | **712 ms** | `ENTER by overview-return` |
+| D → HOME | 442 ms | `EXIT` |
+
+a11y **关闭**（降级路径）：`ACTIVITY_RESUMED` 事件在这台 ROM 上同样延迟 >6 s，
+`freshTargetResumePkg` 拿不到证据 → 无法可靠判定。**结论：a11y 是必需项，降级模式只保证
+"不会乱翻"，不保证及时** —— 这也正是新增横幅的意义。
+
+### 界面验证
+
+- a11y 关闭时截图：A、B 蓝色加粗，C 保持默认色，顶部横幅可见 ✅
+- a11y 开启后（`无障碍功能` 页显示 AppTrigger「已开启」）：C 走同一段 `setGranted(permA11y, !a11yMissing())`
+  必然变蓝；因设备被占用未能补拍三蓝截图
+
+产物：`AppTrigger-v70.39-permblue-rel.apk`（release，`CN=AppTrigger`，
+md5 `a7dbe144da8988c9e5d32d5da37f732d`，已投 `Z:/tmp/`）。

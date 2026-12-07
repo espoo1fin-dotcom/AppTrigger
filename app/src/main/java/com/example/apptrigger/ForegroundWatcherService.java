@@ -65,10 +65,20 @@ public class ForegroundWatcherService extends Service {
     private static String lastDecisionPkg = null;
     private static boolean probed = false;
     private static boolean usageDeniedLogged = false;
+    /** v70.37: one-shot "a11y is gone" warning so logcat explains a degraded run. */
+    private static boolean a11yMissingLogged = false;
     /** v30: timestamp of the newest already-consumed target BG event. */
     private static volatile long lastBgConsumedMs = 0L;
     /** v32: consecutive ticks an ENTER was held because the evidence disagreed. */
     private static int enterHoldTicks = 0;
+    /** v70.37: consecutive usage-only ticks that wanted an EXIT without proof. */
+    private static int exitHoldTicks = 0;
+    /**
+     * v70.39: one tick only. Waiting longer bought nothing — measured on 1265 the
+     * target's BG event can be 12 s late, so a bigger cap only delayed a legitimate
+     * exit (452 ms -> 3.5 s) without ever producing the evidence.
+     */
+    private static final int EXIT_HOLD_MAX = 1;
     /** v40: when the current hold started (focused target window, no usage yet). */
     private static long enterHoldSinceMs = 0L;
     /** v34: last tick saw the two evidence sources disagree -> poll fast. */
@@ -298,6 +308,12 @@ public class ForegroundWatcherService extends Service {
             if (usageTop != null) Log.i(TAG, "usageTop (event fallback) = " + usageTop);
         }
         String active = TriggerAccessibilityService.activeWindowPackage();
+        if (active == null && !ForegroundTracker.isAccessibilityBound() && !a11yMissingLogged) {
+            a11yMissingLogged = true;
+            Log.w(TAG, "accessibility service NOT bound — detection is usage-stats only;"
+                    + " a recents-card return can be late or missed. Re-enable it in"
+                    + " Settings > Accessibility (Android disables it on every app update)");
+        }
         if (active != null && !active.equals(lastActivePkg)) {
             lastActivePkg = active;
             Log.i(TAG, "active window -> " + active);
@@ -435,8 +451,41 @@ public class ForegroundWatcherService extends Service {
         } else {
             // No usable window info at all -> UsageStats is the only source. This is
             // exactly what MacroDroid does (and the only thing it does).
+            // v70.37: with the accessibility service unbound (Android disables it on
+            // every APK update!) getLastTimeUsed is not just late, it is out of
+            // order: measured on HMD Skyline, a recents-card return updated the
+            // target only 7.7 s later and the bucket then flipped back to
+            // launcher3, so the state came ON and went OFF again. Read the EVENT
+            // timeline instead, and demand proof before believing an exit.
+            String freshTarget = freshTargetResumePkg(c, usm, now,
+                    Math.max(now - 2500L, lastBgConsumedMs));
+            boolean targetResumedNewest = freshTarget != null;
             decision = usageTop;
-            pollUnsettled = usageTop != null && targetByUsage != targetByActive;
+            if (targetResumedNewest && (decision == null || !ForegroundTracker.isTarget(c, decision))) {
+                decision = freshTarget;   // bucket is stale, the events say the target is back
+                Log.i(TAG, "usage-only ENTER from event: " + freshTarget + " (bucket=" + usageTop + ")");
+                exitHoldTicks = 0;
+            } else if (!targetResumedNewest && ForegroundTracker.isInTarget()
+                    && (decision == null || !ForegroundTracker.isTarget(c, decision))) {
+                // With no window info, "somebody else is on top" from the bucket alone
+                // is NOT proof: on HMD the bucket flips to launcher3 right after a
+                // recents return (and the launcher's own RESUME lands *after* the
+                // app's). Wait for the real evidence — a target BG event, which the
+                // block above consumes. The cap is only a safety valve.
+                if (exitHoldTicks < EXIT_HOLD_MAX) {
+                    exitHoldTicks++;
+                    if (exitHoldTicks == 1) {
+                        Log.i(TAG, "usage-only EXIT waiting for BG evidence (bucket=" + usageTop + ")");
+                    }
+                    return;
+                }
+                Log.w(TAG, "usage-only EXIT forced after " + exitHoldTicks
+                        + " ticks with no BG evidence (bucket=" + usageTop + ")");
+                exitHoldTicks = 0;
+            } else {
+                exitHoldTicks = 0;
+            }
+            pollUnsettled = decision != null && targetByUsage != targetByActive;
         }
         if (decision != null) {
             if (!decision.equals(lastDecisionPkg)) {
@@ -543,6 +592,40 @@ public class ForegroundWatcherService extends Service {
             }
         }
         return last;
+    }
+
+    /**
+     * v70.39: newest RESUMED event belonging to a CONFIGURED TARGET, newer than
+     * {@code afterMs}. Deliberately not "newest resume overall": when a recents
+     * card is tapped the launcher activity resumes *after* the app, so the newest
+     * event of all is the launcher — which made the usage-only path conclude the
+     * target had not come back.
+     */
+    private static String freshTargetResumePkg(Context c, UsageStatsManager usm,
+                                               long now, long afterMs) {
+        UsageEvents events;
+        try {
+            events = usm.queryEvents(now - 6000L, now);
+        } catch (Throwable t) {
+            Log.w(TAG, "queryEvents(target FG) failed: " + t.getMessage());
+            return null;
+        }
+        if (events == null) return null;
+        UsageEvents.Event e = new UsageEvents.Event();
+        String best = null;
+        long bestTs = afterMs;
+        while (events.hasNextEvent()) {
+            events.getNextEvent(e);
+            int t = e.getEventType();
+            if (t != UsageEvents.Event.ACTIVITY_RESUMED
+                    && t != UsageEvents.Event.MOVE_TO_FOREGROUND) continue;
+            if (e.getTimeStamp() <= bestTs) continue;
+            String p = e.getPackageName();
+            if (p == null || !ForegroundTracker.isTarget(c, p)) continue;
+            bestTs = e.getTimeStamp();
+            best = p;
+        }
+        return best;
     }
 
     /**
